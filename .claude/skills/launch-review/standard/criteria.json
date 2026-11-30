@@ -592,6 +592,7 @@
       "evidence": "The CI job and its log; the list of tests switched off by default, found by every way a test can be switched on (system properties, environment variables, conditional annotations), with how each is switched on.",
       "minGrade": "A",
       "tier": 2,
+      "source": "Twelve-Factor App, X Dev/prod parity",
       "checks": [
         {
           "id": "H-14.1",
