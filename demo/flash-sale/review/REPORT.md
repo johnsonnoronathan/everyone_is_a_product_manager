@@ -35,6 +35,8 @@ Main branch: `origin/main` at `fa296a2`, fetched 2026-10-27 · this report: vers
 
 ## 2. How the inspection was done
 
+How the score and verdict are worked out: [the grading rubric](https://github.com/johnsonnoronathan/everyone_is_a_product_manager/blob/main/.claude/skills/launch-review/standard/rubric.md).
+
 ### Sources of evidence
 
 | Source | Used | What was used, or why not |

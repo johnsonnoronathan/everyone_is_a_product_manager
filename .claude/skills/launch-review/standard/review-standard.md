@@ -1,9 +1,11 @@
 # The review standard
 
-Version 1.0. A fixed format for handing a project in for review, and for writing the result. It exists so that:
+Version 1.1. A fixed format for handing a project in for review, and for writing the result. It exists so that:
 - **the author** knows exactly what to hand in, and can check it's complete before anyone spends time on it;
 - **the reviewer** fills in a form instead of a blank page, so no area is skipped and every review comes out the same shape;
 - **the owner** gets a result they can read: a verdict first, then every area answered as *meets*, *does not meet*, *cannot verify* or *not applicable*, each with its evidence.
+
+How a project is graded, on one page: the [grading rubric](rubric.md).
 
 The rules behind it are in [The release gate](../../../../docs/release-gate.md): judge the evidence, not the author or the tool; review independently of the author; "ready" is a written set of evidence a named person signs.
 
@@ -20,6 +22,8 @@ Three things, all in the repository at the commit under review:
 | **Review page** | `review/index.html` | Rendered from the pack by `review-pack.mjs render`. One self-contained file: it can be opened offline, attached to an email or hosted as is. |
 
 The JSON pack is the record; the page is a view of it. Authors don't write HTML, and every project's page has the same sections in the same order.
+
+**Self-check (optional).** The author may answer the reviewer's yes/no questions, except those about the review's own work (`reviewWork` in `criteria.json`), in the pack's `selfCheck` (`review-pack.mjs selfcheck --init`, then `selfcheck` for the provisional score and the most favourable verdict those answers allow). It is labelled provisional; the reviewer answers without reading it, and the page and report then show how far the two agree.
 
 **Entry rule.** If the pack doesn't pass the submission gate, the review doesn't start. The reviewer sends back the page as rendered: its first section lists exactly what is missing. That page is the first report.
 

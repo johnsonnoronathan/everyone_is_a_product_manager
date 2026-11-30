@@ -52,7 +52,7 @@ You can give the result to your client. Do it privately, because it describes ho
 | [`launch-review`](.claude/skills/launch-review/SKILL.md) | *Can we go live? What must be fixed first?* Security, architecture, data and business rules, performance, operations, tests and AI-agent instructions, and the history of bugs that keep coming back | A **GO / GO WITH CONDITIONS / NO-GO** verdict and a one-page review site. Every problem comes with evidence, a plain-language impact and a fix, plus what was *not* checked |
 | [`peak-traffic-test`](.claude/skills/peak-traffic-test/SKILL.md) | *Will it survive the sale, the launch email, the schedule opening, and stay correct?* | A target load worked out from your business numbers, a stepped load test, and a "race" test: 1,000 people grabbing the last 100 items or places at once |
 | [`acceptance-test`](.claude/skills/acceptance-test/SKILL.md) | *Does it do what we agreed?* | Numbered acceptance criteria agreed **before** testing, browser tests run 3 times (a test that only sometimes passes counts as a failure), and a criteria-by-criteria table with screenshots for sign-off |
-| [`prepare-review`](.claude/skills/prepare-review/SKILL.md) | *How do I hand my project to a reviewer?* | The README section and review page a reviewer needs, with screenshots of the main journeys, checked complete by software |
+| [`prepare-review`](.claude/skills/prepare-review/SKILL.md) | *How do I hand my project to a reviewer?* | The README section and review page a reviewer needs, with screenshots of the main journeys, checked complete by software, and a self-check: the reviewer's questions answered by you, with a provisional score |
 
 ## See it work
 
@@ -95,7 +95,7 @@ When one person builds and another reviews (you and a consultant, your team and 
 - **Software does the counting.** After each stage a script counts what must be there ("expected 13, found 11, missing H-04 and H-09"), and the review can't move on until it matches. A summary written by an AI or a tired person is never trusted for numbers.
 - **What keeps coming back gets fixed for good.** The review reads the git history and issue tracker, groups past bugs into kinds of problem that recur, names the root cause of each, checks that something now catches the next one automatically, and adds a rule to the AI agents' instructions.
 
-[The standard](.claude/skills/launch-review/standard/review-standard.md) · [all 100 criteria](.claude/skills/launch-review/standard/criteria.md) · [example review page](demo/flash-sale/review/)
+[The standard](.claude/skills/launch-review/standard/review-standard.md) · [**grading rubric**: how the score and verdict are worked out](.claude/skills/launch-review/standard/rubric.md) · [all 100 criteria](.claude/skills/launch-review/standard/criteria.md) · [example review page](demo/flash-sale/review/)
 
 ## Why the results can be trusted
 
