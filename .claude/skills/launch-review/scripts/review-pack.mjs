@@ -11,6 +11,8 @@
 //   node review-pack.mjs merge    <pack.json> <rows.json>...   (add worksheet rows written by each reviewer or lens)
 //   node review-pack.mjs criteria <out.md>                     (also checks the version rules below; refuses on a problem)
 //   node review-pack.mjs freeze [--check]                      (record the current standard as released; --check: is it?)
+//   node review-pack.mjs rubric <out.md> [--example pack.json] (the grading rubric, generated from the checklist)
+//   node review-pack.mjs selfcheck <pack.json> [--init --by "name"]   (the author's own answers: a provisional score)
 //
 // The standard is described in ../standard/review-standard.md; the criteria are in ../standard/criteria.json.
 import { readFileSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
@@ -216,6 +218,74 @@ export function scoreOf(yes, total) {
   if (yes >= total) return 100;
   if (yes <= 0) return 0;
   return Math.min(99, Math.max(1, Math.round((100 * yes) / total)));
+}
+
+// ---------- the author's self-check ----------
+// Before handing in, the author answers the same yes/no questions (pack.selfCheck) to see a provisional score and what
+// would stop delivery, and fixes the obvious "no" answers first. It is labelled as the author's own view everywhere:
+// the reviewer checks every answer, and an author's word (evidence grade C) never proves a "meets".
+export const RUBRIC_URL = 'https://github.com/johnsonnoronathan/everyone_is_a_product_manager/blob/main/.claude/skills/launch-review/standard/rubric.md';
+export const SELF_CHECK_NOTE = "The author's own answers, before any review. Provisional: the reviewer checks every answer, and the author's word never proves that an item is met.";
+
+export function selfCheckPack(pack) {
+  const sc = pack.selfCheck || {};
+  return { project: pack.project, standard: sc.standard || pack.standard, worksheet: (sc.rows || []).map((r) => ({ id: r.id, answers: r.answers })), findings: [] };
+}
+
+// Empty rows for every question of the mandatory criteria, keeping answers already given.
+export function selfCheckLayout(pack, catalogue, { by, today } = {}) {
+  const sc = pack.selfCheck || {};
+  const sp = { ...selfCheckPack(pack), standard: sc.standard || pack.standard || fullCatalogue(catalogue).standard };
+  catalogue = catalogueFor(sp, catalogue);
+  const old = new Map((sc.rows || []).map((r) => [r.id, r]));
+  const rows = catalogue.criteria.filter((c) => applicability(c, pack.project) === 'mandatory').map((c) => {
+    const given = old.get(c.id)?.answers || {};
+    return { id: c.id, answers: Object.fromEntries((c.checks || []).map((q) => [q.id, given[q.id] ?? ''])), ...(old.get(c.id)?.note ? { note: old.get(c.id).note } : {}) };
+  });
+  return { by: sc.by || by || 'TODO', answeredOn: sc.answeredOn || today || 'TODO', standard: catalogue.standard, rows };
+}
+
+// What the author's answers add up to: the provisional score, the most favourable verdict they allow, and every "no".
+export function selfCheckResult(pack, catalogue) {
+  if (!pack.selfCheck) return null;
+  const sp = selfCheckPack(pack);
+  catalogue = catalogueFor(sp, catalogue);
+  const rows = new Map((applyDependencies(sp, catalogue).worksheet || []).map((r) => [r.id, r]));
+  const noes = [], unknown = [], unanswered = [];
+  for (const c of catalogue.criteria.filter((x) => applicability(x, pack.project) === 'mandatory')) {
+    const answers = rows.get(c.id)?.answers || {};
+    for (const q of c.checks || []) {
+      const a = answers[q.id];
+      if (a === 'no') noes.push({ id: q.id, q: q.q, ifNo: q.ifNo, criterion: c.id, title: c.title });
+      else if (a === 'unknown') unknown.push(q.id);
+      else if (!ANSWER_VALUES.includes(a)) unanswered.push(q.id);
+    }
+  }
+  noes.sort((a, b) => SEVERITIES.indexOf(a.ifNo) - SEVERITIES.indexOf(b.ifNo));
+  const pts = checklistPoints(sp, catalogue);
+  const blocking = noes.filter((n) => n.ifNo === 'Critical' || n.ifNo === 'High');
+  const ceiling = blocking.length ? 'NO-GO' : unknown.length || unanswered.length ? 'GO WITH CONDITIONS' : 'GO';
+  return { by: pack.selfCheck.by, answeredOn: pack.selfCheck.answeredOn, standard: catalogue.standard, score: pts.score, yes: pts.yes, total: pts.total, areas: pts.areas, ceiling, blocking: blocking.length, noes, unknown, unanswered };
+}
+
+const CEILING_WHY = {
+  'NO-GO': (r) => `${r.blocking} "no" answer${r.blocking === 1 ? ' is' : 's are'} Critical or High`,
+  'GO WITH CONDITIONS': (r) => `${r.unknown.length + r.unanswered.length} question${r.unknown.length + r.unanswered.length === 1 ? ' is' : 's are'} not known or not answered`,
+  GO: () => 'no answer stands in the way',
+};
+
+export function selfCheckMarkdown(r) {
+  const L = [`# Self-check: ${r.score ?? '—'} out of 100 (provisional)`, ''];
+  L.push(`${SELF_CHECK_NOTE}`, '');
+  L.push(`Answered by ${r.by || '—'} on ${r.answeredOn || '—'}, against review standard ${r.standard}. ${r.yes} of the ${r.total} questions that apply are answered yes.`, '');
+  L.push(`**These answers would allow at most: ${r.ceiling}**, because ${CEILING_WHY[r.ceiling](r)}. The verdict, not the score, decides delivery.`, '');
+  L.push(...mdTable(['Area', 'Score', 'Questions answered yes'], r.areas.filter((a) => a.total).map((a) => [`${a.code} ${a.name}`, a.score ?? '—', `${a.yes} of ${a.total}`])), '');
+  L.push(`## Answered no (${r.noes.length}), most serious first`, '');
+  L.push(...(r.noes.length ? r.noes.map((n) => `- **${n.ifNo}** ${n.id} ${n.q} (${n.title})`) : ['None.']), '');
+  if (r.unknown.length) L.push(`## Not known (${r.unknown.length})`, '', r.unknown.join(', '), '');
+  if (r.unanswered.length) L.push(`## Not answered yet (${r.unanswered.length})`, '', 'They count against the score.', '', r.unanswered.join(', '), '');
+  L.push('Fix what you can before handing in, starting with the Critical and High answers, then answer again. How the score and verdict are worked out: ' + RUBRIC_URL, '');
+  return L.join('\n');
 }
 
 // A value counts as filled in when it is non-empty and not a template placeholder.
@@ -502,6 +572,30 @@ export function validatePack(pack, catalogue, { stage } = {}) {
   if (!pack.standard) (stage === 'review' ? err : warn)('standard', `Record the version of the review standard used ("standard": "${fullCatalogue(catalogue).standard}"), as the template does.`);
   else if (!knownVersions.includes(pack.standard)) err('standard', `Unknown version "${pack.standard}" of the review standard. Known: ${knownVersions.join(', ')}.`);
   else if (pack.standard !== fullCatalogue(catalogue).standard) warn('standard', `Worked out against standard ${pack.standard}, the version this review records. The current standard is ${fullCatalogue(catalogue).standard}.`);
+
+  if (pack.selfCheck) {
+    const sc = pack.selfCheck;
+    need(sc.by, 'selfCheck.by', 'Say who answered the self-check.');
+    need(sc.answeredOn, 'selfCheck.answeredOn', 'Date the self-check.');
+    if (sc.standard && !knownVersions.includes(sc.standard)) err('selfCheck.standard', `Unknown version "${sc.standard}" of the review standard.`);
+    const scVersion = packVersion(selfCheckPack(pack), catalogue);
+    const scCat = catalogueAt(catalogue, scVersion);
+    const byId = new Map(scCat.criteria.map((c) => [c.id, c]));
+    let open = 0;
+    if (!Array.isArray(sc.rows)) err('selfCheck.rows', 'List the self-check answers in rows, as review-pack.mjs selfcheck --init lays them out.');
+    else sc.rows.forEach((r, i) => {
+      const at = `selfCheck.rows[${i}] ${r.id || ''}`.trim();
+      const c = byId.get(r.id);
+      if (!c) return err(at, idStatus(r.id, catalogue, scVersion) || `Unknown criterion "${r.id}".`);
+      const ids = (c.checks || []).map((q) => q.id);
+      for (const [k, a] of Object.entries(r.answers || {})) {
+        if (!ids.includes(k)) err(at, idStatus(k, catalogue, scVersion) || `Unknown question "${k}".`);
+        else if (a === '') open++;
+        else if (!ANSWER_VALUES.includes(a)) err(at, `${k}: answer yes, no, unknown or n/a (or leave it empty for now).`);
+      }
+    });
+    if (open) warn('selfCheck', `${open} self-check question${open === 1 ? ' is' : 's are'} not answered yet; they count against its score.`);
+  }
 
   const p = pack.project || {};
   need(p.name, 'project.name', 'Name the product.');
@@ -805,6 +899,27 @@ function scoreCard(pack, catalogue) {
     <p>${pts.yes} of the ${pts.total} checklist questions that apply are answered yes (standard ${esc(pts.standard)}). ${esc(SCORE_NOTE)}</p></div></div>`;
 }
 
+// The author's self-check on the submission page: clearly provisional, with what its answers would allow.
+function selfCheckCard(pack, catalogue) {
+  const r = selfCheckResult(pack, catalogue);
+  if (!r || r.score === null) return '';
+  const top = r.noes.slice(0, 8);
+  return `<div class="scorecard selfcheck"><div class="score-big"><span class="lbl">Self-check</span><b>${r.score}</b><span class="of">out of 100</span></div>
+    <div class="score-what"><span class="meter" role="img" aria-label="Self-check score ${r.score} out of 100"><span style="width:${r.score}%"></span></span>
+    <p><strong>Provisional.</strong> ${esc(SELF_CHECK_NOTE)} Answered by ${fmt(r.by || '—')} on ${esc(r.answeredOn || '—')}: ${r.yes} of the ${r.total} questions that apply answered yes (standard ${esc(r.standard)}). These answers would allow at most <strong>${esc(r.ceiling)}</strong>, because ${esc(CEILING_WHY[r.ceiling](r))}.</p>
+    ${top.length ? `<details><summary>Answered no: ${r.noes.length}, most serious first</summary><ul class="selfcheck-noes">${top.map((n) => `<li>${sevChip(n.ifNo)} <code>${esc(n.id)}</code> ${esc(n.q)}</li>`).join('')}${r.noes.length > top.length ? `<li class="dim">…and ${r.noes.length - top.length} more</li>` : ''}</ul></details>` : ''}
+    <p class="dim">How the score and verdict are worked out: <a href="${RUBRIC_URL}">the grading rubric</a>.</p></div></div>`;
+}
+
+// The author's self-check beside the review's own answers: how far the author's view held up.
+export function selfCheckAgreement(pack, catalogue) {
+  const r = selfCheckResult(pack, catalogue);
+  if (!r) return null;
+  const cmp = comparePacks(selfCheckPack(pack), pack, catalogue);
+  return { ...r, reviewScore: checklistPoints(pack, catalogue).score, same: cmp.questions.same, both: cmp.questions.both };
+}
+const agreementText = (a) => `The author's self-check (${a.answeredOn || 'undated'}) scored ${a.score ?? '—'} out of 100; this review scores ${a.reviewScore ?? '—'}. ${a.both ? `They gave the same answer on ${a.same} of the ${a.both} questions both answered.` : 'The self-check answered none of the questions the review answered.'}`;
+
 function scoreboard(pack, catalogue) {
   const pts = checklistPoints(pack, catalogue);
   return `<p class="points"><span class="lbl">Score</span> <b>${pts.score ?? '—'}</b> out of 100: ${pts.yes} of ${pts.total} yes/no questions answered yes</p><div class="score">${catalogue.areas.map((a) => {
@@ -946,11 +1061,12 @@ export function renderPage(pack, { baseDir = '.', fragment = false, catalogue = 
     <p class="lede">Version <code>${esc(p.commit || '—')}</code>${p.repository ? ` of ${fmt(p.repository)}` : ''}${p.versionNote ? ` (${fmt(p.versionNote)})` : ''}, inspected ${esc(p.reviewedOn || '—')} by ${fmt(p.reviewer || '—')}, at risk tier ${esc(p.riskTier)}: ${esc(TIER_TEXT[p.riskTier] || '')}</p>
     <p><span class="lbl">Main branch</span> ${bl.ref ? `<code>${esc(bl.ref)}</code> at <code>${esc(bl.commit || '—')}</code>${bl.fetchedOn ? `, fetched ${esc(bl.fetchedOn)}` : ''}` : '<span class="dim">Not recorded.</span>'}</p>
     <p><span class="lbl">This report</span> ${rv.version ? `version ${esc(rv.version)}, updated ${esc(rv.updatedOn || '—')}${rv.changes ? `: ${fmt(rv.changes)}` : ''}` : '<span class="dim">No version recorded.</span>'}${rv.skill ? ` Made with ${fmt(rv.skill)}, review standard ${esc(pack.standard || catalogue.standard)}.` : ''}</p>
+    ${(() => { const a = selfCheckAgreement(pack, catalogue); return a ? `<p><span class="lbl">Author's self-check</span> ${esc(agreementText(a))}</p>` : ''; })()}
     <h3>Sources of evidence (${usedN} of ${sources.length} used)</h3>
     ${table(['Source', 'Used', 'What was used, or why not', 'Why it matters'], sources.map((x) => [esc(x.name), x.entry ? `<span class="chip ${x.entry.used ? 'r-meets' : 'r-not-applicable'}">${x.entry.used ? 'Used' : 'Not used'}</span>` : '<span class="chip r-missing">No entry</span>', fmt(x.entry?.detail || ''), esc(x.why)]))}
     ${filled(pack.method?.skills) ? `<h3>Skills and tools used</h3>${table(['Skill or tool', 'What it did'], pack.method.skills.map((x) => [fmt(x.name), fmt(x.how || '')]))}` : ''}
     <div class="key"><h3>How to read the results</h3><dl>
-      <dt>Questions and score</dt><dd>Every checklist item is a few yes/no questions, each about one fact the inspector could see or run. The score is the share of the questions that apply answered yes, from 0 to 100; a question not answered, or answered not known, earns nothing. The software works out the item's result from the answers (any no: doesn't meet; any not known: can't verify) and its severity from the most serious no, so two inspections that agree on the facts get the same results.</dd>
+      <dt>Questions and score</dt><dd>Every checklist item is a few yes/no questions, each about one fact the inspector could see or run. The score is the share of the questions that apply answered yes, from 0 to 100; a question not answered, or answered not known, earns nothing. The software works out the item's result from the answers (any no: doesn't meet; any not known: can't verify) and its severity from the most serious no, so two inspections that agree on the facts get the same results. All the rules: <a href="${RUBRIC_URL}">the grading rubric</a>.</dd>
       <dt>Yes, Partly, No</dt><dd>Counted by software from the record: everything done is Yes, at least half is Partly, less than half is No.</dd>
       <dt>Blocker</dt><dd>Delivery can't happen until it's done.</dd>
       <dt>Condition</dt><dd>Also required, at the time shown, but not a reason to stop on its own.</dd>
@@ -999,6 +1115,7 @@ export function renderPage(pack, { baseDir = '.', fragment = false, catalogue = 
         ${v.ifLaunchedNow ? `<div class="anyway"><h3>If you launched anyway</h3><p>${fmt(v.ifLaunchedNow)}</p></div>` : ''}
       </div>
     </div>
+    ${selfCheckCard(pack, catalogue)}
     ${todo ? `<h3>What has to happen</h3>${todo}` : ''}
     ${filled(v.decisions) ? `<div class="decide"><h3>Decisions only you can make</h3><ul>${v.decisions.map((d) => `<li>${fmt(d.text)}${refs(d.refs)}</li>`).join('')}</ul></div>` : ''}
     ${v.estimate ? `<p class="estimate"><span class="lbl">When you could launch</span> ${fmt(v.estimate)}</p>` : ''}
@@ -1276,6 +1393,9 @@ ul, ol { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
 .score-what p { margin: 0; font-size: 14px; color: var(--muted); }
 .meter { display: block; height: 10px; border-radius: 5px; background: var(--na-bg); overflow: hidden; }
 .meter > span { display: block; height: 100%; background: var(--ink); }
+.scorecard.selfcheck { border-style: dashed; }
+.scorecard.selfcheck .meter > span { background: var(--muted); }
+.selfcheck-noes { margin: 6px 0 0; padding-left: 18px; font-size: 14px; }
 .score-row { display: grid; grid-template-columns: minmax(120px, 190px) minmax(0, 1fr) 210px; gap: 12px; align-items: center; color: var(--ink); text-decoration: none; padding: 3px 0; }
 .score-row:hover .score-name { text-decoration: underline; }
 .score-name { font-weight: 500; }
@@ -1676,6 +1796,9 @@ export function reportMarkdown(pack, catalogue) {
   if (v.estimate) L.push(`**When it could be delivered:** ${v.estimate}`, '');
 
   L.push('## 2. How the inspection was done', '');
+  const agreed = selfCheckAgreement(pack, catalogue);
+  if (agreed) L.push(`**Author's self-check.** ${agreementText(agreed)}`, '');
+  L.push(`How the score and verdict are worked out: [the grading rubric](${RUBRIC_URL}).`, '');
   L.push('### Sources of evidence', '');
   L.push(...mdTable(['Source', 'Used', 'What was used, or why not'], methodSources(pack, catalogue).map((x) => [x.name, x.entry ? (x.entry.used ? 'Yes' : 'No') : 'not recorded', x.entry?.detail || ''])), '');
   if (filled(pack.method?.skills)) L.push('### Skills and tools used', '', ...mdTable(['Skill or tool', 'What it did'], pack.method.skills.map((x) => [x.name, x.how || ''])), '');
@@ -1912,6 +2035,112 @@ export function criteriaMarkdown(catalogue) {
   return lines.join('\n');
 }
 
+// ---------- the grading rubric ----------
+// One page for the owner and the author: how a project is graded, generated from the checklist so its numbers always
+// match. The worked example comes from a real review pack (the demo's), never from typed numbers.
+const SEVERITY_MEANING = {
+  Critical: 'Can be triggered now by an ordinary user or outsider, or happens on its own at launch, and causes a data breach, lost money, a takeover or the main flow going down.',
+  High: 'Serious harm, but needs particular conditions (a signed-in attacker, a slow partner, peak traffic), or harms one user at a time.',
+  Medium: 'Weakens defences or degrades the service; the harm is limited or unlikely.',
+  Low: 'Housekeeping, extra defence, future risk.',
+};
+
+export function rubricMarkdown(catalogue, { example } = {}) {
+  const full = fullCatalogue(catalogue);
+  catalogue = catalogueAt(full);
+  const items = catalogue.criteria;
+  const questions = items.flatMap((c) => c.checks || []);
+  const bySev = (qs, sev) => qs.filter((q) => q.ifNo === sev).length;
+  const L = [];
+  L.push('# Grading rubric', '');
+  L.push(`How a project is graded under review standard ${catalogue.standard}. This page is generated from the checklist by \`scripts/review-pack.mjs rubric\`, so its numbers always match it; edit \`criteria.json\`, not this file. Every question is listed in [criteria.md](criteria.md), and the full method is in [review-standard.md](review-standard.md).`, '');
+  L.push('## In one minute', '');
+  L.push(`- A review asks **${questions.length} yes/no questions**, grouped into ${items.length} checklist items in ${catalogue.areas.length} areas. Each question is about one fact the reviewer can see or run.`);
+  L.push('- **The score** is the share of the questions that apply answered yes, from 0 to 100.');
+  L.push('- **The verdict** (GO, GO WITH CONDITIONS or NO-GO) comes from how serious each "no" is, not from the score. One Critical problem means NO-GO at any score.');
+  L.push('- The reviewer only answers the questions. Software works out the results, the score and the most favourable verdict allowed, so two reviews that agree on the facts get the same score and verdict.', '');
+
+  L.push('## 1. The answers', '');
+  L.push(...mdTable(['Answer', 'When', 'What it counts for'], [
+    ['Yes', 'The fact holds, and the reviewer saw, read or ran it.', 'One point.'],
+    ['No', "It doesn't hold, or what it asks for is missing.", 'No point, and the item fails.'],
+    ['Not known', "The reviewer couldn't check it, and says what is needed.", "No point; the item can't be verified."],
+    ["Doesn't apply", 'It is not relevant to this product, with the reason.', 'Left out of the score.'],
+  ]), '');
+  L.push(`Some questions depend on another one ("is there an instruction file?"). When that one is answered no, the software answers the questions that depend on it "doesn't apply", so two reviewers can't treat the same absence differently. ${questions.filter((q) => q.requires).length} questions work this way.`, '');
+
+  L.push('## 2. How serious a "no" is', '');
+  L.push('Every question says in advance how serious a "no" is. Nobody decides it during the review.', '');
+  L.push(...mdTable(['A "no" is', 'Meaning', 'Questions'], SEVERITIES.map((sev) => [`**${sev}**`, SEVERITY_MEANING[sev], bySev(questions, sev)])), '');
+  L.push('A reviewer may move an item one level up or down for this product (for example, very sensitive data), only with the reason written down.', '');
+
+  L.push('## 3. From answers to each item\'s result', '');
+  L.push('- Any **no**: the item **does not meet** the standard, at the severity of its most serious "no".');
+  L.push('- Otherwise, any **not known**: it **cannot be verified**. This is not a pass.');
+  L.push("- All **doesn't apply**: it is **not applicable**.");
+  L.push('- Otherwise, every answer is yes: it **meets** the standard. That also needs good enough evidence: each item names the weakest evidence that can show it is met (see section 7).', '');
+
+  L.push('## 4. The score', '');
+  L.push('**Score = questions answered yes ÷ questions that apply × 100**, rounded. It reaches 100 only when every answer is yes, and 0 only when none is, so rounding never shows more or less than the answers.', '');
+  L.push('- **The questions that apply** are those of the items required at the project\'s risk tier (section 6), less those answered "doesn\'t apply".');
+  L.push('- A question left unanswered, or answered "not known", earns nothing, so skipping a question can\'t raise the score.');
+  L.push('- Each area gets its own score in the same way.', '');
+  if (example) {
+    const pts = checklistPoints(example, full);
+    const open = (example.findings || []).filter((f) => !/^fixed/i.test(f.status || '') && (f.severity === 'Critical' || f.severity === 'High')).length;
+    L.push(`**Example.** In the demo's worked example, ${pts.yes} of the ${pts.total} questions that apply are answered yes: ${pts.yes} ÷ ${pts.total} × 100 gives a score of **${pts.score}**. Its verdict is ${example.verdict?.decision || 'not given'}${example.verdict?.decision === 'NO-GO' && open ? `, because ${open} open problem${open === 1 ? ' is' : 's are'} Critical or High` : ''}.`, '');
+  }
+  L.push('**There is no pass mark.** The score shows how much of the checklist the project meets; the verdict decides whether it can be delivered.', '');
+
+  L.push('## 5. The verdict', '');
+  L.push('The software works out the most favourable verdict the answers and the open problems allow, and refuses a more favourable one.', '');
+  L.push(...mdTable(['If the review has…', 'The verdict can be at most'], [
+    ['any item that fails at **Critical**, or any open Critical problem', 'NO-GO'],
+    ['any item that fails at **High**, or any open High problem, unless the owner accepts it in writing (never at risk tier 3)', 'NO-GO'],
+    ['any required item that can\'t be verified or has no answer', 'GO WITH CONDITIONS, each listed as a condition or blocker'],
+    ['a High problem the owner accepted in writing (risk tiers 1 and 2 only)', 'GO WITH CONDITIONS'],
+    ['none of the above, and every Medium and Low problem has an owner and a date', 'GO'],
+  ]), '');
+  L.push('The reviewer may always choose a stricter verdict, for example NO-GO because the main flow was never tested, and says why.', '');
+
+  L.push('## 6. Risk tier: which items count', '');
+  L.push('The owner and the reviewer agree the risk tier at the start. Items marked for a higher tier are recommended but not counted.', '');
+  L.push(...mdTable(['Tier', 'What it means', 'Items required', 'Questions, at most'], [1, 2, 3].map((t) => {
+    const req = items.filter((c) => c.tier <= t);
+    const always = req.filter((c) => !c.when), feature = req.filter((c) => c.when);
+    return [`**${t}**`, TIER_TEXT[t], `${always.length}, plus up to ${feature.length} that depend on features the product has (accounts, payments and so on)`, req.flatMap((c) => c.checks || []).length];
+  })), '');
+
+  L.push('## 7. Evidence', '');
+  L.push(...mdTable(['Grade', 'What it means', 'Can it show an item is met?'], [
+    ['**A**', 'The reviewer ran, reproduced or measured it.', 'Yes'],
+    ['**B**', 'The reviewer inspected the thing itself: the code, the settings, the screen.', `Yes, for the ${items.filter((c) => c.minGrade !== 'A').length} items that accept it`],
+    ['**C**', "Someone's statement only, including the author's.", items.some((c) => c.minGrade === 'C') ? `Only for the ${items.filter((c) => c.minGrade === 'C').length} items that accept it` : 'Never'],
+  ]), '');
+
+  L.push(`## 8. The ${catalogue.areas.length} areas`, '');
+  L.push(...mdTable(['Area', 'What it asks', 'Items', 'Questions', 'A "no" is Critical or High'], catalogue.areas.map((a) => {
+    const cs = items.filter((c) => c.id.startsWith(a.code + '-'));
+    const qs = cs.flatMap((c) => c.checks || []);
+    return [`**${a.code}** ${a.name}`, a.question, cs.length, qs.length, bySev(qs, 'Critical') + bySev(qs, 'High')];
+  })), '');
+
+  L.push('## 9. The three questions on the first page', '');
+  L.push('Before the details, a review answers three questions, counted by software from the record: everything done is **Yes**, at least half is **Partly**, less than half is **No**.', '');
+  for (const k of Object.keys(QUESTIONS)) L.push(`- **${QUESTIONS[k].title}** ${QUESTIONS[k].why}`);
+  L.push('', QUESTIONS_NOTE, '');
+
+  L.push('## 10. Before handing in: the self-check', '');
+  L.push('The author can answer the same questions before the review (the `prepare-review` skill does it with `review-pack.mjs selfcheck`). The result is a provisional score and the most favourable verdict those answers would allow, so the obvious "no" answers get fixed first. It is clearly labelled as the author\'s own view: the reviewer checks every answer, and the review shows how far the two agreed.', '');
+
+  L.push('## 11. Versions', '');
+  L.push('The checklist is versioned so that reviews made at different times stay comparable. Every item and question records the version it was added in. One no longer wanted is retired, with why and what replaces it, and later removed; its ID is never used again. A review is graded against the version it records, so its score doesn\'t move when the checklist changes.', '');
+  L.push(...mdTable(['Version', 'Date', 'What changed'], (full.versions || []).map((v) => [v.version, v.date || '—', v.changes || ''])), '');
+  const retired = allItems(full).filter((x) => x.deprecated).length;
+  L.push(`Retired so far: ${retired}. Removed so far: ${(full.removed || []).length}. The details are at the end of [criteria.md](criteria.md#versions-of-the-standard).`, '');
+  return L.join('\n');
+}
+
 // ---------- command line ----------
 
 function arg(args, name, fallback) {
@@ -1992,6 +2221,24 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     }
     writeFileSync(args[0], criteriaMarkdown(catalogue) + '\n');
     console.log(`Wrote ${args[0]}`);
+  } else if (cmd === 'rubric' && args[0]) {
+    const example = arg(args, '--example') ? JSON.parse(readFileSync(arg(args, '--example'), 'utf8')) : undefined;
+    writeFileSync(args[0], rubricMarkdown(catalogue, { example }) + '\n');
+    console.log(`Wrote ${args[0]}`);
+  } else if (cmd === 'selfcheck' && args[0]) {
+    const pack = JSON.parse(readFileSync(args[0], 'utf8'));
+    if (args.includes('--init')) {
+      pack.selfCheck = selfCheckLayout(pack, catalogue, { by: arg(args, '--by'), today: new Date().toISOString().slice(0, 10) });
+      writeFileSync(args[0], JSON.stringify(pack, null, 2) + '\n');
+      const n = pack.selfCheck.rows.reduce((k, r) => k + Object.values(r.answers).filter((a) => a === '').length, 0);
+      console.log(`Laid out the self-check in ${args[0]}: ${n} question(s) to answer (yes, no, unknown or n/a). Then run review-pack.mjs selfcheck ${args[0]}.`);
+      process.exit(0);
+    }
+    if (!pack.selfCheck) { console.error(`No self-check in ${args[0]}: run review-pack.mjs selfcheck ${args[0]} --init first.`); process.exit(1); }
+    const problems = validatePack(pack, catalogue, { stage: 'submission' }).filter((x) => x.where.startsWith('selfCheck') && x.level === 'error');
+    for (const x of problems) console.error(`ERROR  ${x.where}: ${x.message}`);
+    console.log(selfCheckMarkdown(selfCheckResult(pack, catalogue)));
+    process.exit(problems.length ? 1 : 0);
   } else if (cmd === 'freeze') {
     // Run when releasing a version of the standard: records every ID and the text that decides how it is judged, so
     // later changes can be checked against it. --check only says whether the current version is recorded as it is.
@@ -2010,7 +2257,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     writeFileSync(RELEASED_PATH, JSON.stringify({ ...released, [v]: snap }, null, 2) + '\n');
     console.log(`Recorded standard ${v}: ${snap.criteria.flatMap((c) => [c, ...(c.checks || [])]).length} IDs.`);
   } else {
-    console.error('Usage:\n  review-pack.mjs validate <pack.json> [--stage submission|review]\n  review-pack.mjs gate <submission|worksheet|review> <pack.json> [--areas S,A] [--readme README.md] [--scans dir]\n  review-pack.mjs render <pack.json> <out.html> [--fragment]\n  review-pack.mjs report <pack.json> <REPORT.md>\n  review-pack.mjs compare <first.json> <second.json> [out.md]\n  review-pack.mjs template <out.json> [--tier 1|2|3] [--features a,b] [--stage review]\n  review-pack.mjs status <pack.json>\n  review-pack.mjs merge <pack.json> <rows.json>...\n  review-pack.mjs criteria <out.md>\n  review-pack.mjs freeze [--check]');
+    console.error('Usage:\n  review-pack.mjs validate <pack.json> [--stage submission|review]\n  review-pack.mjs gate <submission|worksheet|review> <pack.json> [--areas S,A] [--readme README.md] [--scans dir]\n  review-pack.mjs render <pack.json> <out.html> [--fragment]\n  review-pack.mjs report <pack.json> <REPORT.md>\n  review-pack.mjs compare <first.json> <second.json> [out.md]\n  review-pack.mjs template <out.json> [--tier 1|2|3] [--features a,b] [--stage review]\n  review-pack.mjs status <pack.json>\n  review-pack.mjs merge <pack.json> <rows.json>...\n  review-pack.mjs criteria <out.md>\n  review-pack.mjs freeze [--check]\n  review-pack.mjs rubric <out.md> [--example pack.json]\n  review-pack.mjs selfcheck <pack.json> [--init --by "name"]');
     process.exit(2);
   }
 }

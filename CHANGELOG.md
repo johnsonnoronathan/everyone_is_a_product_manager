@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### The grading rubric
+- **One page that says how a project is graded:** `standard/rubric.md`. It covers what each answer counts for, how serious a "no" is, how answers become each item's result, the score with a worked example from the demo, the verdict rules, which items count at each risk tier, evidence grades, the nine areas, the three questions and the versions. There is no pass mark and there are no score bands: the score shows how much of the checklist is met, and the verdict decides delivery.
+- It is generated from the checklist (`review-pack.mjs rubric`), so its numbers always match, and a test fails when it is out of date. The README, the review standard, the review page and the report link to it.
+- `review-standard.md` said "Version 1.0" after the standard moved to 1.1. It now says 1.1, and a test checks it names the current version.
+
+### The author's self-check
+- **`prepare-review` answers the reviewer's own yes/no questions before handing in** (`review-pack.mjs selfcheck --init`, then `selfcheck`). The author sees a provisional score, the most favourable verdict those answers would allow, and every "no", most serious first, and can fix the serious ones before paying for a review.
+- **It is labelled provisional everywhere.** The submission page shows it as the author's own view. The reviewer answers without reading it, and after the review the page and report show both scores and how many answers matched, so an optimistic self-check is visible.
+- The checker reads the self-check like the rest of the pack: who answered and when, known questions, valid answers. Unanswered questions are a warning and count against its score.
+
 ## 0.5.0 (2026-11-30): a score from 0 to 100 and a versioned checklist
 
 ### A score from 0 to 100

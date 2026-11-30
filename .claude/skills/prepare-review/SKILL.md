@@ -1,6 +1,6 @@
 ---
 name: prepare-review
-description: For the author, the person handing a project in: prepares it for an independent review or for a client under the review standard. Writes the README's nine required items and a review pack (review/review-pack.json) that renders as a one-page demo and review site: the main user journeys with screenshots, how to run it, requirements, architecture, business rules, tests and agent instructions, and known problems, checked complete by software. It does not judge the project; launch-review does that. Use when someone says "prepare my project for review", "get this ready to hand in" or "hand over", "make my app reviewable", "write the review pack", "the reviewer sent our hand-in back", "make a demo page for the client", or before running launch-review on your own project.
+description: For the author, the person handing a project in: prepares it for an independent review or for a client under the review standard. Writes the README's nine required items and a review pack (review/review-pack.json) that renders as a one-page demo and review site: the main user journeys with screenshots, how to run it, requirements, architecture, business rules, tests and agent instructions, and known problems, checked complete by software, plus a self-check: the reviewer's yes/no questions answered by the author, giving a provisional score. It does not judge the project; launch-review does that. Use when someone says "prepare my project for review", "get this ready to hand in" or "hand over", "make my app reviewable", "write the review pack", "the reviewer sent our hand-in back", "make a demo page for the client", or before running launch-review on your own project.
 ---
 
 # Prepare a project for review
@@ -13,8 +13,8 @@ You are helping the **author** (often a product manager who built the app with A
 
 1. **Write only what you can point to.** Every statement in the pack is a claim the reviewer will check. If something isn't known or agreed (a recovery time, a traffic number, who owns a problem, a severity), write `"Not agreed yet"`, `"Unknown"` or `"Not assessed"`. Never invent a number, a test result or a screenshot. If the owner can't be asked, make the most reasonable choice and write it as `"Assumed: …"` so the reviewer and the owner can see it.
 2. **Run things before you describe them.** Start the app from a clean checkout with the commands you write down; run the tests before you report their results; take screenshots from the code you hand in. `project.commit` is the commit those screenshots and results come from: commit the code first, then commit the pack on top of it.
-3. **Leave the reviewer's parts empty:** the verdict, the worksheet, the findings, area notes, and the recurring-problem analysis. Known problems are the author's to declare; the reviewer works out why they keep coming back.
-4. **Software counts, you don't.** Finish with the gate (step 9). Report the numbers it prints, not your own tally.
+3. **Leave the reviewer's parts empty:** the verdict, the worksheet, the findings, area notes, and the recurring-problem analysis. Known problems are the author's to declare; the reviewer works out why they keep coming back. The self-check (step 9) is the author's own, in its own section.
+4. **Software counts, you don't.** Finish with the gate (step 10). Report the numbers it prints, not your own tally.
 5. **Plain words.** The reader may be a client who isn't an engineer. Name things the way a user would, and explain any technical term in the glossary.
 
 ## Steps
@@ -64,7 +64,18 @@ If there is no agent instruction file and AI writes the code, offer to create on
 - **Known problems:** anything you know is wrong or risky: failing tests, open bugs from the issue tracker, TODOs that matter, limits, and things you noticed while running the app. Each with severity (or `"Not assessed"`), owner and date if there is one. Run `node <launch-review>/scripts/history-scan.mjs . review/history` and list it under `history.sources`; the reviewer works out what keeps coming back and why.
 - **Acceptance:** copy the agreed criteria (id, priority, plain-language criterion), with the result of the latest run and its screenshots. Playwright empties its results folder on every run, so copy the screenshots you link into `review/evidence/acceptance/`. Mark a criterion `external` only if the other test that proves it was run and passed; otherwise `not-run`. If no criteria are agreed yet, use the `acceptance-test` skill first: reviewing without agreed criteria is guessing.
 
-### 9. README and gate
+### 9. Self-check against the rubric
+Answer the reviewer's own yes/no questions before handing in, so the author sees a provisional score and what would stop delivery, and can fix the obvious problems first. How answers become a score and a verdict: `<launch-review>/standard/rubric.md`.
+```bash
+node <launch-review>/scripts/review-pack.mjs selfcheck review/review-pack.json --init --by "<author's name>"
+```
+This lays out every question of the items required at the project's risk tier under `selfCheck.rows`, unanswered. Answer each with `yes`, `no`, `unknown` or `n/a`, from one fact you can point to: the code, a command you ran, the screen. Answer as a strict reviewer would. A "yes" you can't show is `unknown`, and anything that should exist and doesn't is `no`. Then:
+```bash
+node <launch-review>/scripts/review-pack.mjs selfcheck review/review-pack.json
+```
+It prints the provisional score, the most favourable verdict these answers would allow, and every "no", most serious first. Show the user, and offer to fix the Critical and High ones before handing in; after a fix, answer those questions again and re-run. The page shows the self-check, labelled provisional. After the review, the page and report show how far it agreed with the reviewer's answers, so an optimistic self-check is visible to the client.
+
+### 10. README and gate
 Add a **Review** section to the README with the nine items (template: `<skill-dir>/templates/readme-section.md`), then:
 ```bash
 node <launch-review>/scripts/review-pack.mjs gate submission review/review-pack.json
