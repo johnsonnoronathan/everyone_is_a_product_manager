@@ -54,7 +54,7 @@ The sections below are listed in the order of a finished review. **A** = the aut
 | Section | Who | Minimum content | Fields |
 |---|---|---|---|
 | Summary: evidence and conclusions | R | For the owner, in plain words: the decision (GO, GO WITH CONDITIONS, NO-GO) and why; what would happen if it were delivered anyway; the three questions with their answers and evidence; the blockers; when it could be delivered; who signs. | `verdict`: `decision`, `reason`, `ifLaunchedNow` (required unless GO), `blockers[]` and `conditions[]` (`text`, `who` (required), `effort`, `when` (conditions), `why`, `refs[]`; every blocker refers to a finding), `decisions[]` (`text`, `refs[]`: what only the owner can decide), `estimate`, `noticeable[]`, `signer`, `signedBy`, `signedOn` |
-| How the inspection was done | R | The version inspected, by whom and when; every source of evidence in the standard list, each used (with what: which version, how many, which period) or not (with why); the skills and tools used. | `method`: `sources[]` (`source`, `used`, `detail`), `skills[]` (`name`, `how`) |
+| How the inspection was done | R | The version inspected, by whom and when; which branch counted as main and its commit, after fetching every remote; this report's version, date and what changed since the last one; every source of evidence in the standard list, each used (with what: which version, how many, which period) or not (with why); the skills and tools used. | `baseline` (`ref`, `commit`, `fetchedOn`); `report` (`version`, `updatedOn`, `changes`, `skill`); `method`: `sources[]` (`source`, `used`, `detail`), `skills[]` (`name`, `how`) |
 | Results: the three questions | R | For each question: the evidence, the conclusion and the recommendation. Worked out by the software from the fields below; nothing is typed here. | From `worksheet[]` (H), `harness.suites[].type`, `history.classes[].catchWith[]`, `performance.coverage[]`, `architecture.hiddenChecks[]` |
 | Recommendations | R | One list of what has to happen, each with who, how big and when (blockers before delivery, conditions at the time shown); the kinds of test to add or strengthen, worked out from the problems that came back; the skills and tools that help; decisions only the owner can make; what customers would notice. | `verdict.blockers[]`, `verdict.conditions[]`, `verdict.decisions[]`, `verdict.noticeable[]`; the rest is worked out |
 | What to fix | R | For the developer: every problem found, blockers first, each with severity, who fixes it, where, the fix and how anyone can tell it's done; problems already fixed listed at the end. | `findings[]`: `id`, `severity`, `confidence`, `status`, `title`, `impact`, `who` (required while open), `where`, `evidence` (the command and what it returned, or the code, short), `fix` (required while open), `doneWhen` (required for open Critical and High), `dependsOn[]`, `when` (otherwise worked out: blockers block launch, Lows can wait), `accepted` (`by`, `until`: a High the owner accepted in writing, tiers 1–2 only) |
@@ -79,7 +79,7 @@ Text fields accept `` `code` `` and `**bold**`; everything else is shown as writ
 
 ## 3. The worksheet: how each criterion is judged
 
-The criteria are listed in [`criteria.md`](criteria.md) (generated from [`criteria.json`](criteria.json)): 99 criteria in nine areas. Only those that fit the product apply: an app without payments skips the payment criteria, so a given review usually has fewer than 99.
+The criteria are listed in [`criteria.md`](criteria.md) (generated from [`criteria.json`](criteria.json)): 100 criteria in nine areas. Only those that fit the product apply: an app without payments skips the payment criteria, so a given review usually has fewer than 99.
 
 | Code | Area | The question it answers |
 |---|---|---|
@@ -93,7 +93,21 @@ The criteria are listed in [`criteria.md`](criteria.md) (generated from [`criter
 | Q | Quality history | What has gone wrong before, and is it fixed for good? |
 | U | Acceptance and report | Does it do what we agreed, and can the owner understand the result? |
 
-Each row of `worksheet[]` is `{ id, result, grade, evidence, note, needed, severity, finding, owner, due, accepted }`.
+Each row of `worksheet[]` is `{ id, answers, grade, evidence, note, needed, finding, fix, owner, due, accepted }`, plus `severity` and `severityReason` when the severity is moved (below).
+
+**Yes/no questions, not judgements.** Each criterion is a short list of yes/no questions, listed in [`criteria.md`](criteria.md); "yes" is always the good answer, and each question says what a "no" means (Critical, High, Medium or Low). The reviewer answers every question in `answers` (`{ "H-08.1": "yes", "H-08.2": "no", … }`) with one of:
+
+- `yes` or `no`: what the reviewer saw, ran or read;
+- `unknown`: the reviewer couldn't find out (then `needed` says what would answer it);
+- `n/a`: the question doesn't apply to this product (then `note` says why).
+
+The software then works out everything else, so two reviews that agree on the facts get the same results:
+
+- **Result:** any `no` means *does not meet*; otherwise any `unknown` means *cannot verify*; all `n/a` means *not applicable*; all `yes` means *meets*. Don't write a result: one that contradicts the answers is refused.
+- **Severity:** the most serious "a no is" among the questions answered `no`. It may move one level for this product (tier 3 data, a feature behind a VPN) only with the reason in `severityReason`; a finding linked to the row must be at least that severe.
+- **Points:** one for each `yes`, out of every question of the mandatory criteria. Unanswered questions count against the total, and questions answered `n/a` are left out. The page and the report show the points per area and in all.
+
+**When the thing a question asks about is missing.** Questions about something another question asks for are marked in `criteria.md` ("n/a when H-01.1 is no"): when that question is answered `no` (there is no instruction file, no staging copy, no backups, no pause switch), the software answers them `n/a` itself, so they need no answer and no note, and two reviewers can't treat the same absence differently. Elsewhere the question says what to answer in the edge case ("yes if nothing retries", "n/a if there is no control"). Anything that should be in what was handed in and isn't is a `no`.
 
 **Four results, and what each needs:**
 
@@ -128,7 +142,7 @@ Each criterion names its lowest acceptable grade. Grade C never supports a "meet
 
 `aiAssisted` (AI agents write code), `accounts`, `personalData`, `money`, `limitedStock`, `adminArea`, `browserDatabase`, `webhooks`, `uploads`, `ai` (calls an AI model at runtime), `launchSpike`.
 
-A mandatory criterion with no result counts as "cannot verify".
+A mandatory criterion with no result counts as "cannot verify". The gates count the questions answered, per area, and list every one without an answer.
 
 ## 4. Verdict rules
 
@@ -152,7 +166,7 @@ Bugs that came back once will come back again unless the reason they happen is f
 1. **Collect.** Run `history-scan.mjs` on the repository (fix commits, reverts, hotspots). Add the issue tracker (`--issues`, from `gh issue list --json ...`), incident notes and earlier review reports.
 2. **Group.** Put each defect in a problem class: bad input and crashes; concurrency and double actions; outside services and time-outs; access and secrets; configuration and deploys; wrong data; performance; screens; tests and tooling. The scan proposes classes from keywords; the reviewer corrects them by reading the changes.
 3. **Find the root cause** of every class with two or more occurrences: why does it keep happening? A root cause is a design or process gap ("payment outcomes were modelled as success or failure only; nothing represented *unknown*"), not the last bug ("a timeout was too short").
-4. **Add a control** that catches the next one automatically: a test, a code-scanning rule, a database constraint, a type, a CI gate. Run it against a past example to prove it works.
+4. **Add a control** that catches the next one automatically: a test, a code-scanning rule, a database constraint, a type, a CI gate. Check it three ways: a past example fails with it; the same example gets through without it (or on the commit before it was added), which shows the control is what catches it; and correct code, including near-misses that look similar, produces no finding, so it won't block good changes. A control written from the known examples is trained on them: where possible, keep one example back and report its result separately.
 5. **Teach the agents.** Add a one-line rule to the agent instruction file pointing at the control, so the next AI-written change doesn't repeat the mistake.
 6. **Register what's still open** with severity, owner and date. At the next review, compare the counts per class.
 

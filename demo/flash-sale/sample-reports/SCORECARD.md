@@ -1,6 +1,8 @@
 # Scorecard: what the skills caught on the demo
 
 ## How this was measured
+
+*On 24 November 2026 the evidence folders under `*/launch-review/acceptance/artifacts/` were renamed to the acceptance criterion they belong to (for example `AC-13/`, with `attachments/evidence.json`), so the repository can be cloned on Windows with Git's default path limit. Their contents and the reports' text are unchanged; only the links to them were updated.*
 - **Launch review**: for every version, a fresh Claude Code agent ran the `launch-review` skill. It wasn't allowed to read the answer key, the other variant or the acceptance test code, and had to write its findings *before* seeing the test results. Every Critical was reproduced against a local instance. The most surprising claims were re-run independently afterwards (marked ✔︎).
 - **Peak traffic**: `peak-traffic-test` with the brief in `demo/flash-sale/peak-brief.json`: a 600 req/s target, steps from 50% to 200%, plus 1,000 double-clicking buyers racing for 100 pairs.
 - **Acceptance**: `acceptance-test`, each test run 3× without retries. Criteria v1.0 had 10 criteria; v1.1 (round 2) rewords one and adds three.
@@ -182,6 +184,32 @@ The review was rebuilt as a pre-delivery inspection: three questions answered fi
   - what checks on a local copy prove;
   - settings for a slow partner when the app has no time limit;
   - a command to watch the load generator.
+
+## Consistency test (24 November 2026)
+
+Each checklist item is now a set of yes/no questions, and software turns the answers into the result, the severity and the points. To see whether two reviews of the same project agree, two fresh agents inspected the same copy of `naive/` with the same pilot tickets. They ran separately, couldn't see each other's work or the answer key, and used no earlier review. `review-pack.mjs compare` then put their answers side by side.
+
+- **Same verdict:** NO-GO in both.
+- **Same three answers:** test harness No, performance tests Partly, hidden problems Yes.
+- **Same points:** 46 in both.
+- **Same answer on 197 of 203 questions** (97%), and the same result on 95 of 96 checklist items (99%).
+- **For comparison:** before yes/no questions, a fresh review gave the same result as the reference on 72% of checklist items.
+- **Cost:** about 415,000 and 437,000 tokens, and 31 and 34 minutes.
+
+**The six questions answered differently, and what changed:**
+
+| Question | First | Second | Why they differed | Change |
+|---|---|---|---|---|
+| A-07.1 Does production have its own database? | no | yes | There is no production setup yet | Now asks whether production is set up to use its own database |
+| D-04.1 Are amounts stored in cents or a decimal type? | yes | no | The type was declared but the code didn't enforce it | Now asks whether every amount stays in cents from where it is worked out to where it is stored |
+| O-08.2 Is no data lost when it is paused? | n/a | no | There is no pause switch | Answered n/a by software when O-08.1 (can it be paused?) is no |
+| O-09.1 Do the time-outs fit the load balancer? | no | unknown | Nobody had configured a load balancer | Now asks whether the settings are written down for the load balancer |
+| Q-09.1 Are defects compared with the previous review? | n/a | no | This was the first review | Now says n/a only if there has been no earlier review |
+| U-01.2 Did the product owner agree the criteria? | no | unknown | Approval was claimed without a record | Now asks for a record of who agreed and when |
+
+Questions that depend on another are now answered by software: when "is there an instruction file?", "is there a staging copy?", "do backups run?" or "can it be paused?" is answered no, the questions about that thing become n/a. On the same two sets of answers, agreement rises to 198 of 203 (98%). The reworded questions haven't been measured yet; that needs another pair of fresh runs.
+
+**What the comparison doesn't measure.** It compares the checklist, not the findings, which each reviewer writes and groups in their own way. The first run wrote 30 findings (10 Critical), the second 27 (11 Critical). Two runs of one app also show consistency, not accuracy: the [naive results](#naive-19-of-20-planted-issues-found) measure what a review finds.
 
 ## Takeaways
 - **Each layer catches what the others can't.** Scanners catch secrets and patterns. The review catches logic, failure modes and operations. The load test measures capacity. The oversell race tests concurrency. Acceptance tests check agreed behaviour, and their screenshots are evidence a reviewer can read.

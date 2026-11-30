@@ -22,6 +22,8 @@ They work for any web app: a shop, a booking system for classes or appointments,
    ```
    /plugin install launch-readiness --marketplace johnsonnoronathan/everyone_is_a_product_manager
    ```
+   On Windows, if Git reports "Filename too long", run `git config --global core.longpaths true` in a terminal and try again (versions before 0.4.0 had long file names in the demo's sample reports).
+
    If that fails, your Claude Code is older than 2.1.275 (check with `claude --version` in a terminal). Use two steps instead: `/plugin marketplace add johnsonnoronathan/everyone_is_a_product_manager`, then `/plugin install launch-readiness@everyone-is-a-product-manager`. Engineers can also copy the folders in `.claude/skills/` into a project's `.claude/skills/`.
 2. **Open Claude Code in your app's folder and ask, in plain words:**
    - *"Review this app before launch."* This is the one to start with. It runs the other checks itself where they apply.
@@ -89,14 +91,15 @@ The one-page version, with the seven questions every review must answer and the 
 When one person builds and another reviews (you and a consultant, your team and a client), both work from the same format, so a review never starts from a blank page and every result reads the same. You don't need it to review your own app.
 
 - **The author hands in** a README that lets a stranger run the app, and a review page: what the app does with screenshots of the main journeys, how to run it, the agreed requirements, how it's built and tested, and known problems. The `prepare-review` skill writes both; software checks the hand-in is complete and lists what's missing. Plain-language guide: **[Handing your project in](docs/hand-in-guide.md)**.
-- **The reviewer judges** up to 99 criteria in nine areas (only those that fit the app apply): reviewability, harness (tests, CI, the instructions AI agents follow), architecture, data and business rules, security, performance, operations, quality history, and acceptance. Each gets *meets*, *does not meet*, *cannot verify* or *not applicable*, with graded evidence: something the reviewer ran, something they inspected, or only someone's claim. A claim alone never counts as *meets*.
+- **The reviewer judges** up to 100 criteria in nine areas (only those that fit the app apply): reviewability, harness (tests, CI, the instructions AI agents follow), architecture, data and business rules, security, performance, operations, quality history, and acceptance. Each gets *meets*, *does not meet*, *cannot verify* or *not applicable*, with graded evidence: something the reviewer ran, something they inspected, or only someone's claim. A claim alone never counts as *meets*.
 - **Software does the counting.** After each stage a script counts what must be there ("expected 13, found 11, missing H-04 and H-09"), and the review can't move on until it matches. A summary written by an AI or a tired person is never trusted for numbers.
 - **What keeps coming back gets fixed for good.** The review reads the git history and issue tracker, groups past bugs into kinds of problem that recur, names the root cause of each, checks that something now catches the next one automatically, and adds a rule to the AI agents' instructions.
 
-[The standard](.claude/skills/launch-review/standard/review-standard.md) · [all 99 criteria](.claude/skills/launch-review/standard/criteria.md) · [example review page](demo/flash-sale/review/)
+[The standard](.claude/skills/launch-review/standard/review-standard.md) · [all 100 criteria](.claude/skills/launch-review/standard/criteria.md) · [example review page](demo/flash-sale/review/)
 
 ## Why the results can be trusted
 
+- **Yes/no questions, scored by software.** Every checklist item is a few yes/no questions about facts the inspector can see or run ("Is there an automated test of a restart?"). The inspector answers; the software works out each result, its severity and the points, so two inspections that agree on the facts get the same score. `review-pack.mjs compare` counts how often two inspections agree.
 - **Evidence or it doesn't go in.** Every finding cites `file:line`, command output, or a reproduction. Critical and High findings get a second, sceptical verification pass.
 - **Measure instead of guessing.** Capacity comes from a load test against an agreed target, not from reading code. Correctness under concurrency is tested by racing 1,000 buyers for 100 items. Load tests are run more than once, and every run is kept.
 - **Agree first, then test.** Acceptance criteria are signed off *before* tests are written, and tests are never weakened to turn green.

@@ -1,8 +1,40 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (2026-11-30): yes/no scoring
 
-- `launch-review`: `references/formal-report.md`, a guide for when the owner wants a formal report on top of the generated one. It covers an owner's page first, a document control table and revisions, one chain per problem class ending in a root cause, three checks on each control (the example fails, gets through without the control, correct code passes), a roadmap that sets the dates, a hostile read before publishing, and what to check before a report goes beyond the team. Linked from `report-template.md`; the generated report and the gates are unchanged.
+### From contributors
+- `launch-review`: `references/formal-report.md`, a guide for when the owner wants a formal report on top of the generated one. It covers an owner's page first, a document control table and revisions, one chain per problem class ending in a root cause, three checks on each control (the example fails, gets through without the control, correct code passes), a roadmap that sets the dates, a hostile read before publishing, and what to check before a report goes beyond the team. Linked from `report-template.md`; the generated report and the gates are unchanged. (#18)
+- `check-data-access-rules.mjs` runs on Windows and in paths with spaces, instead of doing nothing and exiting 0. (#16)
+- `npm test` runs the Node tests on Windows. (#17)
+
+### From the contributors' issues
+- **Controls are checked three ways (#9).** Q-04 asks four questions: is there a control; does a past example fail with it; does it get through without it; does correct code, near-misses included, produce no finding. The standard and the skill describe the same check, with a held-out example where possible.
+- **New harness item H-14, "Tests run against what production runs" (#10).** It asks whether database-dependent code is tested in CI against the same kind of database as production, and whether tests switched off by default ever run. The standard now has 100 criteria in nine areas.
+- **The main branch is recorded first (#11).** The skill fetches every remote and records which branch counted as main and its commit (`baseline`); the review is incomplete without it, and the report header shows it.
+- **Report revisions (#12).** `report` records the version, the date, what changed and the skill that made it; the page and the report header show them. Reports in other languages are still being decided.
+
+### Windows (#15)
+- **The repository clones on Windows with Git's defaults.** The demo's sample-report evidence folders are named after their acceptance criterion (`AC-13/`) instead of the full test title, so the longest path fell from 221 to 110 characters. Contents are unchanged; links were updated.
+- **`.gitattributes` keeps LF line endings**, and the criteria-list test ignores line-ending differences.
+- **CI runs the unit tests on Windows** as well as Linux.
+- The README says what to do if an older clone reports "Filename too long".
+
+### Scoring by yes/no questions
+- **Every checklist item is now a few yes/no questions**, each about one fact the inspector can see or run, and each saying what a "no" means (Critical, High, Medium or Low). They are listed in `criteria.md`.
+- **The software works out the rest from the answers:**
+  - each item's result: any no, does not meet; any unknown, cannot verify;
+  - its severity: the most serious "no";
+  - the points: one per yes, with unanswered questions counting against the total.
+
+  A result or severity that contradicts the answers is refused; a severity may move one level only with a written reason. Two inspections that agree on the facts therefore get the same results and score.
+- **The harness answer is counted on its questions**, so one failing question costs one point, not the whole item.
+- **`review-pack.mjs compare`** counts how often two inspections agree, question by question, and lists every difference.
+- **The gates count questions answered**, per area. The template lays out every question.
+- **Missing things:** anything that should be in what was handed in and isn't is a no. **Questions that depend on another are answered by software:** when "is there an instruction file?", "is there a staging copy?", "do backups run?" or "can it be paused?" is answered no, the questions about that thing are answered n/a automatically, instead of each reviewer deciding how to treat the absence.
+- **Consistency, measured.** Two fresh inspections of the same version, run independently, gave the same verdict, the same three answers and the same points, and the same answer on 197 of 203 questions (97%); with dependent questions answered by software, 198 of 203 (98%). The five remaining differences came from questions that left room for judgement (a production setup that doesn't exist yet, a claim of approval without a record, a first review, an amount type declared but not enforced, a load balancer nobody configured); their wording now settles each case. Before yes/no scoring, an independent review matched the reference on 72% of criteria.
+- **An open finding linked to a failing item counts at its own severity** when that is more serious than the answers make the item. Before, a Critical finding linked to an item the answers made Medium could sit beside a GO.
+- **The review page shows a result or severity that contradicts the answers**, as the checker does. Before, the page filled them in from the answers first and hid the error.
+- **The demo's worked example is answered question by question.** Two items changed result, both stricter (the README doesn't name the main journeys; the load test never ran on a production-like setup), and the verdict is unchanged.
 
 ## 0.3.0 (2026-10-28): the inspection report
 
