@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 (2026-11-30): a score from 0 to 100 and a versioned checklist
 
 ### A score from 0 to 100
 - **The page and the report show one score from 0 to 100** next to the verdict, in all and per area: the share of the checklist questions that apply answered yes. It reaches 100 only when every one is yes and 0 only when none is, so rounding never shows more or less than the answers.
