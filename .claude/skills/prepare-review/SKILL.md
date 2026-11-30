@@ -13,7 +13,7 @@ You are helping the **author** (often a product manager who built the app with A
 
 1. **Write only what you can point to.** Every statement in the pack is a claim the reviewer will check. If something isn't known or agreed (a recovery time, a traffic number, who owns a problem, a severity), write `"Not agreed yet"`, `"Unknown"` or `"Not assessed"`. Never invent a number, a test result or a screenshot. If the owner can't be asked, make the most reasonable choice and write it as `"Assumed: …"` so the reviewer and the owner can see it.
 2. **Run things before you describe them.** Start the app from a clean checkout with the commands you write down; run the tests before you report their results; take screenshots from the code you hand in. `project.commit` is the commit those screenshots and results come from: commit the code first, then commit the pack on top of it.
-3. **Leave the reviewer's parts empty:** the verdict, the worksheet, the findings, area notes, and the recurring-problem analysis. Known problems are the author's to declare; the reviewer works out why they keep coming back. The self-check (step 9) is the author's own, in its own section.
+3. **Leave the reviewer's parts empty:** the verdict, the worksheet, the findings, area notes, and the recurring-problem analysis. Known problems are the author's to declare; the reviewer works out why they keep coming back. The self-check (step 9) is the author's own, in its own section; it leaves out the questions about the review's own work.
 4. **Software counts, you don't.** Finish with the gate (step 10). Report the numbers it prints, not your own tally.
 5. **Plain words.** The reader may be a client who isn't an engineer. Name things the way a user would, and explain any technical term in the glossary.
 
@@ -69,11 +69,17 @@ Answer the reviewer's own yes/no questions before handing in, so the author sees
 ```bash
 node <launch-review>/scripts/review-pack.mjs selfcheck review/review-pack.json --init --by "<author's name>"
 ```
-This lays out every question of the items required at the project's risk tier under `selfCheck.rows`, unanswered. Answer each with `yes`, `no`, `unknown` or `n/a`, from one fact you can point to: the code, a command you ran, the screen. Answer as a strict reviewer would. A "yes" you can't show is `unknown`, and anything that should exist and doesn't is `no`. Then:
+This lays out, under `selfCheck.rows`, every question of the items required at the project's risk tier that an author can answer. Questions about the review's own work (was the history collected, is the report readable) are left out: only a review can answer them. Answer each question with `yes`, `no`, `unknown` or `n/a`, and write the facts behind a row's answers in its `note`. Each answer comes from one fact you can point to: the code, a command you ran, the screen. Answer as a strict reviewer would:
+- A "yes" you can't show is `unknown`.
+- Anything that should exist in what you hand in and doesn't is `no`. That includes a test result when the test was never run ("did it hold 150% of the target?" with no load test).
+- Something outside what you hand in (the hosting, HTTPS, the payment provider's settings) is `unknown` unless you can show it. Say in `note` what would show it.
+- Leave a question blank when it depends on one you answered `no` (marked "n/a when … is no" in `criteria.md`); the software answers it `n/a`.
+
+Then:
 ```bash
 node <launch-review>/scripts/review-pack.mjs selfcheck review/review-pack.json
 ```
-It prints the provisional score, the most favourable verdict these answers would allow, and every "no", most serious first. Show the user, and offer to fix the Critical and High ones before handing in; after a fix, answer those questions again and re-run. The page shows the self-check, labelled provisional. After the review, the page and report show how far it agreed with the reviewer's answers, so an optimistic self-check is visible to the client.
+It prints the provisional score, the most favourable verdict these answers would allow, and every "no" and "not known" with its facts, most serious first. Show the user, and offer to fix the Critical and High ones before handing in; after a fix, answer those questions again and re-run. The page shows the self-check, labelled provisional. After the review, the page and report show how far it agreed with the reviewer's answers, so an optimistic self-check is visible to the client.
 
 ### 10. README and gate
 Add a **Review** section to the README with the nine items (template: `<skill-dir>/templates/readme-section.md`), then:

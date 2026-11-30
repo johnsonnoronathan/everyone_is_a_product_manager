@@ -110,7 +110,7 @@ These answers measure how complete the testing and the inspection are, not wheth
 
 ## 10. Before handing in: the self-check
 
-The author can answer the same questions before the review (the `prepare-review` skill does it with `review-pack.mjs selfcheck`). The result is a provisional score and the most favourable verdict those answers would allow, so the obvious "no" answers get fixed first. It is clearly labelled as the author's own view: the reviewer checks every answer, and the review shows how far the two agreed.
+The author can answer the same questions before the review (the `prepare-review` skill does it with `review-pack.mjs selfcheck`), except the 14 about the review's own work, such as "is the report readable", which only a review can answer. The result is a provisional score and the most favourable verdict those answers would allow, so the obvious "no" answers get fixed first. It is clearly labelled as the author's own view: the reviewer answers without reading it, and the review shows how far the two agreed.
 
 ## 11. Versions
 

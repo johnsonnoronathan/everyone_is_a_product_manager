@@ -8,7 +8,7 @@ import {
   gate, worksheetStatus, mergeWorksheet, readmeItems, README_ITEMS, scannerHits, personalDataIn,
   inspection, conclusions, reportMarkdown, SECTION_ORDER, rowOutcome, checklistPoints, comparePacks,
   compareMarkdown, catalogueAt, checkVersions, loadReleased, snapshot, fingerprint, scoreOf, withReleased, sameJudging,
-  rubricMarkdown, selfCheckLayout, selfCheckResult, selfCheckMarkdown, selfCheckAgreement,
+  rubricMarkdown, selfCheckLayout, selfCheckResult, selfCheckMarkdown, selfCheckAgreement, selfCheckCatalogue, selfCheckPack,
 } from '../.claude/skills/launch-review/scripts/review-pack.mjs';
 
 const catalogue = loadCatalogue();
@@ -683,17 +683,20 @@ const withSelfCheck = (answersFrom) => {
 test('self-check: laid out for every question of the required items, and counted like a review', () => {
   const empty = withSelfCheck();
   const required = catalogue.criteria.filter((c) => applicability(c, empty.project) === 'mandatory');
-  assert.equal(empty.selfCheck.rows.length, required.length);
-  assert.equal(empty.selfCheck.rows.flatMap((r) => Object.values(r.answers)).filter((a) => a === '').length, required.flatMap((c) => c.checks).length);
+  const authorQs = required.flatMap((c) => c.checks.filter((q) => !q.reviewWork));
+  assert.ok(required.flatMap((c) => c.checks).some((q) => q.reviewWork), 'some questions are about the review itself');
+  assert.equal(empty.selfCheck.rows.flatMap((r) => Object.keys(r.answers)).length, authorQs.length, 'only the questions an author can answer are laid out');
+  assert.ok(!empty.selfCheck.rows.some((r) => Object.keys(r.answers).some((k) => k.startsWith('U-04.'))), 'not "is the report readable"');
+  assert.ok(empty.selfCheck.rows.every((r) => 'note' in r), 'each row has a place for the facts behind its answers');
   let r = selfCheckResult(empty, catalogue);
   assert.equal(r.score, 0, 'nothing answered yet: no points');
   assert.equal(r.ceiling, 'GO WITH CONDITIONS');
   assert.ok(validatePack(empty, catalogue, { stage: 'review' }).some((e) => e.level === 'warning' && e.where === 'selfCheck'), 'unanswered questions are a warning');
 
-  // An author who answers exactly as the reviewer did gets the reviewer's score, and full agreement.
+  // An author who answers exactly as the reviewer did gets the reviewer's score on the same questions, and full agreement.
   const same = withSelfCheck(example());
   r = selfCheckResult(same, catalogue);
-  assert.equal(r.score, checklistPoints(example(), catalogue).score);
+  assert.equal(r.score, checklistPoints(example(), selfCheckCatalogue(same, catalogue)).score);
   const a = selfCheckAgreement(same, catalogue);
   assert.equal(a.same, a.both);
   assert.ok(a.both > 0);
@@ -710,6 +713,45 @@ test('self-check: laid out for every question of the required items, and counted
   assert.equal(r.score, 99, 'a single "no" can never show as 100');
   assert.equal(r.noes[0].id, critical.id);
   assert.match(selfCheckMarkdown(r), /would allow at most: NO-GO\*\*, because 1 "no" answer is Critical or High/);
+
+  // The facts behind a "no" or a "not known" are shown with it, and "not known" lists the question, not just its ID.
+  const row = allYes.selfCheck.rows.find((x) => critical.id in x.answers);
+  row.note = 'One crafted search returned every order.';
+  const other = allYes.selfCheck.rows.find((x) => x !== row);
+  const unk = Object.keys(other.answers)[0];
+  other.answers[unk] = 'unknown';
+  const md = selfCheckMarkdown(selfCheckResult(allYes, catalogue));
+  assert.match(md, /Fact: One crafted search returned every order\./);
+  const unkText = catalogue.criteria.flatMap((c) => c.checks).find((q) => q.id === unk).q;
+  assert.ok(md.includes(`- ${unk} ${unkText}`));
+});
+
+test('self-check: a question the software answers n/a is not counted as left open', () => {
+  const pack = withSelfCheck();
+  for (const row of pack.selfCheck.rows) for (const k of Object.keys(row.answers)) row.answers[k] = 'yes';
+  const dependent = catalogue.criteria.flatMap((c) => c.checks).find((q) => q.requires && pack.selfCheck.rows.some((x) => q.id in x.answers && q.requires in x.answers));
+  const row = pack.selfCheck.rows.find((x) => dependent.id in x.answers);
+  pack.selfCheck.rows.find((x) => dependent.requires in x.answers).answers[dependent.requires] = 'no';
+  row.answers[dependent.id] = '';
+  assert.ok(!validatePack(pack, catalogue, { stage: 'review' }).some((e) => e.where === 'selfCheck' && /not answered yet/.test(e.message)));
+  assert.ok(!selfCheckResult(pack, catalogue).unanswered.includes(dependent.id));
+});
+
+test('self-check: answers to questions about the review itself are ignored with a warning, not refused', () => {
+  const pack = withSelfCheck();
+  pack.selfCheck.rows.push({ id: 'U-04', answers: { 'U-04.1': 'yes' } });
+  const problems = validatePack(pack, catalogue, { stage: 'review' }).filter((e) => e.where.startsWith('selfCheck'));
+  assert.ok(!problems.some((e) => e.level === 'error'));
+  assert.ok(problems.some((e) => e.level === 'warning' && /U-04 is about the review's own work/.test(e.message)));
+  assert.equal(selfCheckLayout(pack, catalogue).rows.some((r) => r.id === 'U-04'), false, '--init lays it out again without them');
+});
+
+test('submission gate: a journey left as the template made it is not counted as shown', () => {
+  const pack = templatePack(catalogue);
+  const g = gate('submission', pack, catalogue, { baseDir: 'demo/flash-sale/review' });
+  const line = g.checks.find((c) => c.name === 'Demo journeys with evidence');
+  assert.equal(line.found, 0);
+  assert.equal(line.ok, false);
 });
 
 test('self-check: checked like the rest of the pack', () => {

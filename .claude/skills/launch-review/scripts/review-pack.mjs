@@ -227,20 +227,31 @@ export function scoreOf(yes, total) {
 export const RUBRIC_URL = 'https://github.com/johnsonnoronathan/everyone_is_a_product_manager/blob/main/.claude/skills/launch-review/standard/rubric.md';
 export const SELF_CHECK_NOTE = "The author's own answers, before any review. The reviewer checks every answer, and the author's word never proves that an item is met.";
 
+// The questions an author can answer: those about the review's own work (marked reviewWork: was the history collected,
+// is the report readable) are left out, because no review exists yet.
+export function selfCheckCatalogue(pack, catalogue) {
+  const cat = catalogueFor(selfCheckPack(pack), catalogue);
+  const criteria = cat.criteria.map((c) => ({ ...c, checks: (c.checks || []).filter((q) => !q.reviewWork) })).filter((c) => c.checks.length);
+  const out = { ...cat, criteria };
+  Object.defineProperty(out, FULL, { value: fullCatalogue(catalogue) });
+  Object.defineProperty(out, AT, { value: cat.standard });
+  return out;
+}
+
 export function selfCheckPack(pack) {
   const sc = pack.selfCheck || {};
-  return { project: pack.project, standard: sc.standard || pack.standard, worksheet: (sc.rows || []).map((r) => ({ id: r.id, answers: r.answers })), findings: [] };
+  return { project: pack.project, standard: sc.standard || pack.standard, worksheet: (sc.rows || []).map((r) => ({ id: r.id, answers: r.answers, note: r.note })), findings: [] };
 }
 
 // Empty rows for every question of the mandatory criteria, keeping answers already given.
 export function selfCheckLayout(pack, catalogue, { by, today } = {}) {
   const sc = pack.selfCheck || {};
-  const sp = { ...selfCheckPack(pack), standard: sc.standard || pack.standard || fullCatalogue(catalogue).standard };
-  catalogue = catalogueFor(sp, catalogue);
+  const standard = sc.standard || pack.standard || fullCatalogue(catalogue).standard;
+  catalogue = selfCheckCatalogue({ ...pack, selfCheck: { ...sc, standard } }, catalogue);
   const old = new Map((sc.rows || []).map((r) => [r.id, r]));
   const rows = catalogue.criteria.filter((c) => applicability(c, pack.project) === 'mandatory').map((c) => {
     const given = old.get(c.id)?.answers || {};
-    return { id: c.id, answers: Object.fromEntries((c.checks || []).map((q) => [q.id, given[q.id] ?? ''])), ...(old.get(c.id)?.note ? { note: old.get(c.id).note } : {}) };
+    return { id: c.id, answers: Object.fromEntries((c.checks || []).map((q) => [q.id, given[q.id] ?? ''])), note: old.get(c.id)?.note || '' };
   });
   return { by: sc.by || by || 'TODO', answeredOn: sc.answeredOn || today || 'TODO', standard: catalogue.standard, rows };
 }
@@ -249,15 +260,16 @@ export function selfCheckLayout(pack, catalogue, { by, today } = {}) {
 export function selfCheckResult(pack, catalogue) {
   if (!pack.selfCheck) return null;
   const sp = selfCheckPack(pack);
-  catalogue = catalogueFor(sp, catalogue);
+  catalogue = selfCheckCatalogue(pack, catalogue);
   const rows = new Map((applyDependencies(sp, catalogue).worksheet || []).map((r) => [r.id, r]));
   const noes = [], unknown = [], unanswered = [];
   for (const c of catalogue.criteria.filter((x) => applicability(x, pack.project) === 'mandatory')) {
-    const answers = rows.get(c.id)?.answers || {};
+    const row = rows.get(c.id) || {};
+    const answers = row.answers || {};
     for (const q of c.checks || []) {
       const a = answers[q.id];
-      if (a === 'no') noes.push({ id: q.id, q: q.q, ifNo: q.ifNo, criterion: c.id, title: c.title });
-      else if (a === 'unknown') unknown.push(q.id);
+      if (a === 'no') noes.push({ id: q.id, q: q.q, ifNo: q.ifNo, criterion: c.id, title: c.title, note: row.note || '' });
+      else if (a === 'unknown') unknown.push({ id: q.id, q: q.q, note: row.note || '' });
       else if (!ANSWER_VALUES.includes(a)) unanswered.push(q.id);
     }
   }
@@ -265,7 +277,8 @@ export function selfCheckResult(pack, catalogue) {
   const pts = checklistPoints(sp, catalogue);
   const blocking = noes.filter((n) => n.ifNo === 'Critical' || n.ifNo === 'High');
   const ceiling = blocking.length ? 'NO-GO' : unknown.length || unanswered.length ? 'GO WITH CONDITIONS' : 'GO';
-  return { by: pack.selfCheck.by, answeredOn: pack.selfCheck.answeredOn, standard: catalogue.standard, score: pts.score, yes: pts.yes, total: pts.total, areas: pts.areas, ceiling, blocking: blocking.length, noes, unknown, unanswered };
+  const left = fullCatalogue(catalogue).criteria.flatMap((c) => c.checks || []).filter((q) => q.reviewWork).length;
+  return { by: pack.selfCheck.by, answeredOn: pack.selfCheck.answeredOn, standard: catalogue.standard, score: pts.score, yes: pts.yes, total: pts.total, areas: pts.areas, ceiling, blocking: blocking.length, noes, unknown, unanswered, reviewWorkLeftOut: left };
 }
 
 const CEILING_WHY = {
@@ -277,12 +290,14 @@ const CEILING_WHY = {
 export function selfCheckMarkdown(r) {
   const L = [`# Self-check: ${r.score ?? '—'} out of 100 (provisional)`, ''];
   L.push(`${SELF_CHECK_NOTE}`, '');
-  L.push(`Answered by ${r.by || '—'} on ${r.answeredOn || '—'}, against review standard ${r.standard}. ${r.yes} of the ${r.total} questions that apply are answered yes.`, '');
+  L.push(`Answered by ${r.by || '—'} on ${r.answeredOn || '—'}, against review standard ${r.standard}. ${r.yes} of the ${r.total} questions that apply are answered yes. The ${r.reviewWorkLeftOut} questions about the review's own work (was the history collected, is the report readable) are left out: only a review can answer them.`, '');
   L.push(`**These answers would allow at most: ${r.ceiling}**, because ${CEILING_WHY[r.ceiling](r)}. The verdict, not the score, decides delivery.`, '');
   L.push(...mdTable(['Area', 'Score', 'Questions answered yes'], r.areas.filter((a) => a.total).map((a) => [`${a.code} ${a.name}`, a.score ?? '—', `${a.yes} of ${a.total}`])), '');
   L.push(`## Answered no (${r.noes.length}), most serious first`, '');
-  L.push(...(r.noes.length ? r.noes.map((n) => `- **${n.ifNo}** ${n.id} ${n.q} (${n.title})`) : ['None.']), '');
-  if (r.unknown.length) L.push(`## Not known (${r.unknown.length})`, '', r.unknown.join(', '), '');
+  const seen = new Set();
+  const why = (x) => { if (!x.note || seen.has(x.note)) return ''; seen.add(x.note); return `\n  Fact: ${x.note}`; };
+  L.push(...(r.noes.length ? r.noes.map((n) => `- **${n.ifNo}** ${n.id} ${n.q} (${n.title})${why(n)}`) : ['None.']), '');
+  if (r.unknown.length) L.push(`## Not known (${r.unknown.length})`, '', ...r.unknown.map((u) => `- ${u.id} ${u.q}${why(u)}`), '');
   if (r.unanswered.length) L.push(`## Not answered yet (${r.unanswered.length})`, '', 'They count against the score.', '', r.unanswered.join(', '), '');
   L.push('Fix what you can before handing in, starting with the Critical and High answers, then answer again. How the score and verdict are worked out: ' + RUBRIC_URL, '');
   return L.join('\n');
@@ -579,22 +594,30 @@ export function validatePack(pack, catalogue, { stage } = {}) {
     need(sc.answeredOn, 'selfCheck.answeredOn', 'Date the self-check.');
     if (sc.standard && !knownVersions.includes(sc.standard)) err('selfCheck.standard', `Unknown version "${sc.standard}" of the review standard.`);
     const scVersion = packVersion(selfCheckPack(pack), catalogue);
-    const scCat = catalogueAt(catalogue, scVersion);
+    const scCat = selfCheckCatalogue(pack, catalogue);
     const byId = new Map(scCat.criteria.map((c) => [c.id, c]));
+    // Questions the software answers n/a (they depend on one answered no) don't count as left open.
+    const auto = new Set((applyDependencies(selfCheckPack(pack), scCat).worksheet || []).flatMap((r) => r.autoNa || []));
     let open = 0;
+    const whole = new Map(catalogueAt(catalogue, scVersion).criteria.map((c) => [c.id, c]));
+    const reviewOnly = (id) => { const c = whole.get(id.split('.')[0]); return c && (id.includes('.') ? (c.checks || []).some((q) => q.id === id && q.reviewWork) : (c.checks || []).every((q) => q.reviewWork)); };
+    const skipped = [];
     if (!Array.isArray(sc.rows)) err('selfCheck.rows', 'List the self-check answers in rows, as review-pack.mjs selfcheck --init lays them out.');
     else sc.rows.forEach((r, i) => {
       const at = `selfCheck.rows[${i}] ${r.id || ''}`.trim();
       const c = byId.get(r.id);
+      if (!c && reviewOnly(r.id || '')) return skipped.push(r.id);
       if (!c) return err(at, idStatus(r.id, catalogue, scVersion) || `Unknown criterion "${r.id}".`);
       const ids = (c.checks || []).map((q) => q.id);
       for (const [k, a] of Object.entries(r.answers || {})) {
-        if (!ids.includes(k)) err(at, idStatus(k, catalogue, scVersion) || `Unknown question "${k}".`);
-        else if (a === '') open++;
+        if (!ids.includes(k) && reviewOnly(k)) skipped.push(k);
+        else if (!ids.includes(k)) err(at, idStatus(k, catalogue, scVersion) || `Unknown question "${k}".`);
+        else if (a === '') { if (!auto.has(k)) open++; }
         else if (!ANSWER_VALUES.includes(a)) err(at, `${k}: answer yes, no, unknown or n/a (or leave it empty for now).`);
       }
     });
     if (open) warn('selfCheck', `${open} self-check question${open === 1 ? ' is' : 's are'} not answered yet; they count against its score.`);
+    if (skipped.length) warn('selfCheck', `${skipped.join(', ')} ${skipped.length === 1 ? 'is' : 'are'} about the review's own work, so the self-check leaves ${skipped.length === 1 ? 'it' : 'them'} out and ignores the answer. Run selfcheck --init to lay the self-check out again.`);
   }
 
   const p = pack.project || {};
@@ -907,7 +930,7 @@ function selfCheckCard(pack, catalogue) {
   return `<div class="scorecard selfcheck"><div class="score-big"><span class="lbl">Self-check</span><b>${r.score}</b><span class="of">out of 100</span></div>
     <div class="score-what"><span class="meter" role="img" aria-label="Self-check score ${r.score} out of 100"><span style="width:${r.score}%"></span></span>
     <p><strong>Provisional.</strong> ${esc(SELF_CHECK_NOTE)} Answered by ${fmt(r.by || '—')} on ${esc(r.answeredOn || '—')}: ${r.yes} of the ${r.total} questions that apply answered yes (standard ${esc(r.standard)}). These answers would allow at most <strong>${esc(r.ceiling)}</strong>, because ${esc(CEILING_WHY[r.ceiling](r))}.</p>
-    ${top.length ? `<details><summary>Answered no: ${r.noes.length}, most serious first</summary><ul class="selfcheck-noes">${top.map((n) => `<li>${sevChip(n.ifNo)} <code>${esc(n.id)}</code> ${esc(n.q)}</li>`).join('')}${r.noes.length > top.length ? `<li class="dim">…and ${r.noes.length - top.length} more</li>` : ''}</ul></details>` : ''}
+    ${top.length ? `<details><summary>Answered no: ${r.noes.length}, most serious first</summary><ul class="selfcheck-noes">${top.map((n) => `<li>${sevChip(n.ifNo)} <code>${esc(n.id)}</code> ${esc(n.q)}${n.note ? `<br><span class="dim">${fmt(n.note)}</span>` : ''}</li>`).join('')}${r.noes.length > top.length ? `<li class="dim">…and ${r.noes.length - top.length} more</li>` : ''}</ul></details>` : ''}
     <p class="dim">How the score and verdict are worked out: <a href="${RUBRIC_URL}">the grading rubric</a>.</p></div></div>`;
 }
 
@@ -1670,8 +1693,10 @@ export function gate(stage, pack, catalogue, { baseDir = '.', areas, readme, sca
     const errors = validatePack(pack, catalogue, { stage }).filter((p) => p.level === 'error');
     add(`Checker errors (${stage})`, 0, errors.length, errors.map((e) => `${e.where}: ${e.message}`));
     const journeys = pack.product?.journeys || [];
-    const shown = journeys.filter((j) => filled(j.evidence));
-    add('Demo journeys with evidence', journeys.length, shown.length, journeys.filter((j) => !filled(j.evidence)).map((j) => j.id || j.name));
+    // A journey counts once it is named and every piece of evidence has a file and a caption, not a template placeholder.
+    const shownJ = (j) => filled(j.name) && filled(j.evidence) && (Array.isArray(j.evidence) ? j.evidence.every((e) => (typeof e === 'string' ? filled(e) : filled(e.path) && filled(e.caption))) : true);
+    const shown = journeys.filter(shownJ);
+    add('Demo journeys with evidence', journeys.length, shown.length, journeys.filter((j) => !shownJ(j)).map((j) => j.id || j.name));
     const paths = evidencePaths(pack);
     const present = paths.filter((p) => existsSync(resolve(baseDir, p)));
     add('Evidence files that exist', paths.length, present.length, paths.filter((p) => !existsSync(resolve(baseDir, p))));
@@ -1980,7 +2005,7 @@ export function criteriaMarkdown(catalogue) {
   const firstCriterion = firstSince(full.criteria), firstQuestion = firstSince(full.criteria.flatMap((c) => c.checks || []));
   const since = (item, first) => (item.since && versionCmp(item.since, first) > 0 ? `since ${item.since}` : '');
   const reworded = (item) => (item.revisions || []).map((r) => `reworded in ${r.in}`);
-  const tags = (item, first) => { const t = [since(item, first), ...reworded(item)].filter(Boolean); return t.length ? ` *(${t.join('; ')})*` : ''; };
+  const tags = (item, first) => { const t = [item.reviewWork ? 'about the review itself' : '', since(item, first), ...reworded(item)].filter(Boolean); return t.length ? ` *(${t.join('; ')})*` : ''; };
   const lines = [
     '# Review criteria',
     '',
@@ -2131,7 +2156,8 @@ export function rubricMarkdown(catalogue, { example } = {}) {
   L.push('', QUESTIONS_NOTE, '');
 
   L.push('## 10. Before handing in: the self-check', '');
-  L.push('The author can answer the same questions before the review (the `prepare-review` skill does it with `review-pack.mjs selfcheck`). The result is a provisional score and the most favourable verdict those answers would allow, so the obvious "no" answers get fixed first. It is clearly labelled as the author\'s own view: the reviewer checks every answer, and the review shows how far the two agreed.', '');
+  const reviewWork = questions.filter((q) => q.reviewWork).length;
+  L.push(`The author can answer the same questions before the review (the \`prepare-review\` skill does it with \`review-pack.mjs selfcheck\`), except the ${reviewWork} about the review's own work, such as "is the report readable", which only a review can answer. The result is a provisional score and the most favourable verdict those answers would allow, so the obvious "no" answers get fixed first. It is clearly labelled as the author's own view: the reviewer answers without reading it, and the review shows how far the two agreed.`, '');
 
   L.push('## 11. Versions', '');
   L.push('The checklist is versioned so that reviews made at different times stay comparable. Every item and question records the version it was added in. One no longer wanted is retired, with why and what replaces it, and later removed; its ID is never used again. A review is graded against the version it records, so its score doesn\'t move when the checklist changes.', '');
@@ -2253,7 +2279,14 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const problems = checkVersions(catalogue, released);
     if (problems.length) { for (const x of problems) console.error(`ERROR  ${x}`); process.exit(1); }
     if (released[v] && !same) { console.error(`Standard ${v} was already released with different text: raise the version instead.`); process.exit(1); }
-    if (same) { console.log(`Standard ${v} is already recorded.`); process.exit(0); }
+    if (same && JSON.stringify(released[v]) === JSON.stringify(snap)) { console.log(`Standard ${v} is already recorded.`); process.exit(0); }
+    if (same) {
+      // Nothing that decides how a review is judged changed: only details such as evidence wording or which questions an
+      // author's self-check leaves out. Keep the record complete.
+      writeFileSync(RELEASED_PATH, JSON.stringify({ ...released, [v]: snap }, null, 2) + '\n');
+      console.log(`Standard ${v} recorded again: judged the same, details updated.`);
+      process.exit(0);
+    }
     writeFileSync(RELEASED_PATH, JSON.stringify({ ...released, [v]: snap }, null, 2) + '\n');
     console.log(`Recorded standard ${v}: ${snap.criteria.flatMap((c) => [c, ...(c.checks || [])]).length} IDs.`);
   } else {

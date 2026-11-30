@@ -3126,13 +3126,15 @@
             "id": "Q-01.1",
             "since": "1.1",
             "q": "Were fix commits and reverts collected from the git history?",
-            "ifNo": "Low"
+            "ifNo": "Low",
+            "reviewWork": true
           },
           {
             "id": "Q-01.2",
             "since": "1.1",
             "q": "Were the issue tracker, incident notes and earlier reviews collected, or their absence recorded?",
-            "ifNo": "Low"
+            "ifNo": "Low",
+            "reviewWork": true
           }
         ]
       },
@@ -3149,13 +3151,15 @@
             "id": "Q-02.1",
             "since": "1.1",
             "q": "Are the defects grouped into problem classes?",
-            "ifNo": "Low"
+            "ifNo": "Low",
+            "reviewWork": true
           },
           {
             "id": "Q-02.2",
             "since": "1.1",
             "q": "Is every class with two or more occurrences listed?",
-            "ifNo": "Medium"
+            "ifNo": "Medium",
+            "reviewWork": true
           }
         ]
       },
@@ -3173,7 +3177,8 @@
             "id": "Q-03.1",
             "since": "1.1",
             "q": "Does each recurring class have a root cause that explains why it keeps happening, found by reading the code and the changes behind each occurrence (or by reproducing it where there are no changes)?",
-            "ifNo": "Medium"
+            "ifNo": "Medium",
+            "reviewWork": true
           }
         ]
       },
@@ -3249,7 +3254,8 @@
             "id": "Q-06.1",
             "since": "1.1",
             "q": "Were the files with the most fixes reviewed in depth?",
-            "ifNo": "Low"
+            "ifNo": "Low",
+            "reviewWork": true
           },
           {
             "id": "Q-06.2",
@@ -3313,7 +3319,8 @@
             "id": "Q-09.1",
             "since": "1.1",
             "q": "Are the defects per problem class compared with the previous review? (n/a only if there has been no earlier review)",
-            "ifNo": "Low"
+            "ifNo": "Low",
+            "reviewWork": true
           }
         ]
       },
@@ -3393,7 +3400,8 @@
             "id": "U-04.1",
             "since": "1.1",
             "q": "Does the report's first screen give the verdict, the reason and the blockers in plain language?",
-            "ifNo": "Medium"
+            "ifNo": "Medium",
+            "reviewWork": true
           }
         ]
       },
@@ -3410,19 +3418,22 @@
             "id": "U-05.1",
             "since": "1.1",
             "q": "Does each result have a plain-language impact?",
-            "ifNo": "Low"
+            "ifNo": "Low",
+            "reviewWork": true
           },
           {
             "id": "U-05.2",
             "since": "1.1",
             "q": "Do numbers have units and the target beside them?",
-            "ifNo": "Low"
+            "ifNo": "Low",
+            "reviewWork": true
           },
           {
             "id": "U-05.3",
             "since": "1.1",
             "q": "Are technical terms in a glossary?",
-            "ifNo": "Low"
+            "ifNo": "Low",
+            "reviewWork": true
           }
         ]
       },
@@ -3439,13 +3450,15 @@
             "id": "U-06.1",
             "since": "1.1",
             "q": "Does each result link to its evidence?",
-            "ifNo": "Low"
+            "ifNo": "Low",
+            "reviewWork": true
           },
           {
             "id": "U-06.2",
             "since": "1.1",
             "q": "Is everything that wasn't checked listed?",
-            "ifNo": "Medium"
+            "ifNo": "Medium",
+            "reviewWork": true
           }
         ]
       },
@@ -3462,7 +3475,8 @@
             "id": "U-07.1",
             "since": "1.1",
             "q": "Does the report record the commit, date, tool versions and reviewer?",
-            "ifNo": "Low"
+            "ifNo": "Low",
+            "reviewWork": true
           }
         ]
       },

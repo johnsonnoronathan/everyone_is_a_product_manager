@@ -23,7 +23,7 @@ Three things, all in the repository at the commit under review:
 
 The JSON pack is the record; the page is a view of it. Authors don't write HTML, and every project's page has the same sections in the same order.
 
-**Self-check (optional).** The author may answer the reviewer's yes/no questions in the pack's `selfCheck` (`review-pack.mjs selfcheck --init`, then `selfcheck` for the provisional score and the most favourable verdict those answers allow). It is labelled provisional; the reviewer answers without reading it, and the page and report then show how far the two agree.
+**Self-check (optional).** The author may answer the reviewer's yes/no questions, except those about the review's own work (`reviewWork` in `criteria.json`), in the pack's `selfCheck` (`review-pack.mjs selfcheck --init`, then `selfcheck` for the provisional score and the most favourable verdict those answers allow). It is labelled provisional; the reviewer answers without reading it, and the page and report then show how far the two agree.
 
 **Entry rule.** If the pack doesn't pass the submission gate, the review doesn't start. The reviewer sends back the page as rendered: its first section lists exactly what is missing. That page is the first report.
 
