@@ -79,9 +79,27 @@ export function rowOutcome(row = {}, criterion = {}) {
   };
 }
 
+// Some questions ask about something another question asks for ("does the instruction file say how to run the
+// tests?" needs "is there an instruction file?"). When that one is answered no, the software answers them n/a, so
+// two reviewers can't treat the same absence differently. These automatic answers are listed in `autoNa`.
+export function applyDependencies(pack, catalogue) {
+  const given = new Map();
+  for (const r of pack.worksheet || []) for (const [k, v] of Object.entries(r.answers || {})) given.set(k, v);
+  const byId = new Map(catalogue.criteria.map((c) => [c.id, c]));
+  const worksheet = (pack.worksheet || []).map((r) => {
+    const c = byId.get(r.id);
+    if (!c || !r.answers) return r;
+    const auto = (c.checks || []).filter((q) => q.requires && given.get(q.requires) === 'no').map((q) => q.id);
+    if (!auto.length) return r;
+    return { ...r, answers: { ...r.answers, ...Object.fromEntries(auto.map((id) => [id, 'n/a'])) }, autoNa: auto };
+  });
+  return { ...pack, worksheet };
+}
+
 // The pack as the software reads it: every answered row gets its worked-out result and severity.
 export function resolvePack(pack, catalogue) {
   if (pack[RESOLVED]) return pack;
+  pack = applyDependencies(pack, catalogue);
   const byId = new Map(catalogue.criteria.map((c) => [c.id, c]));
   const worksheet = (pack.worksheet || []).map((r) => {
     const c = byId.get(r.id);
@@ -97,7 +115,7 @@ export function resolvePack(pack, catalogue) {
 // Points: one per question answered yes, out of every question of the mandatory criteria (unanswered ones count
 // against the total, so skipping a question can't raise the score). Whole criteria marked not applicable are left out.
 export function checklistPoints(pack, catalogue) {
-  const rows = new Map((pack.worksheet || []).map((r) => [r.id, r]));
+  const rows = new Map((applyDependencies(pack, catalogue).worksheet || []).map((r) => [r.id, r]));
   const areas = catalogue.areas.map((a) => {
     let yes = 0, total = 0;
     for (const c of catalogue.criteria.filter((x) => x.id.startsWith(a.code + '-') && applicability(x, pack.project) === 'mandatory')) {
@@ -277,7 +295,7 @@ export function conclusions(ins) {
 
 export function validatePack(pack, catalogue, { stage } = {}) {
   stage = stage || pack.stage || 'submission';
-  const raw = pack;
+  const raw = applyDependencies(pack, catalogue);
   pack = resolvePack(pack, catalogue);
   const problems = [];
   const err = (where, message) => problems.push({ level: 'error', where, message });
@@ -415,7 +433,7 @@ export function validatePack(pack, catalogue, { stage } = {}) {
         if (o.unanswered.length) return err(at, `Answer every question: ${o.unanswered.join(', ')} ${o.unanswered.length === 1 ? 'has' : 'have'} no answer.`);
         if (given.result && given.result !== o.result) err(at, `The answers make this "${o.result}", but the row says "${given.result}". Leave result out: it is worked out from the answers.`);
         if (Object.values(given.answers).includes('unknown')) need(given.needed, at, 'Say what is needed to answer the questions marked unknown.');
-        if (Object.values(given.answers).includes('n/a')) need(given.note, at, 'Say why the questions marked n/a do not apply.');
+        if (Object.entries(given.answers).some(([k, a]) => a === 'n/a' && !(given.autoNa || []).includes(k))) need(given.note, at, 'Say why the questions marked n/a do not apply.');
         if (given.severity && o.computedSeverity && given.severity !== o.computedSeverity) {
           if (!filled(given.severityReason)) err(at, `The answers make this ${o.computedSeverity}, not ${given.severity}. To move it one level for this product, give the reason in severityReason.`);
           else if (Math.abs(SEVERITIES.indexOf(given.severity) - SEVERITIES.indexOf(o.computedSeverity)) > 1) err(at, `The answers make this ${o.computedSeverity}; severity can move one level from there, not to ${given.severity}.`);
@@ -442,7 +460,7 @@ export function validatePack(pack, catalogue, { stage } = {}) {
         }
       }
       if (r.result === 'cannot-verify') need(r.needed, at, 'Say what is needed to verify it.');
-      if (r.result === 'not-applicable') need(r.note, at, 'Say why it does not apply.');
+      if (r.result === 'not-applicable' && !(given.autoNa || []).length) need(r.note, at, 'Say why it does not apply.');
     });
     for (const c of catalogue.criteria) {
       if (applicability(c, p) === 'mandatory' && !seen.has(c.id)) err(`worksheet ${c.id}`, `Mandatory at tier ${p.riskTier}: give a result for "${c.title}".`);
@@ -1326,7 +1344,7 @@ export function gate(stage, pack, catalogue, { baseDir = '.', areas, readme, sca
     }
   }
   if (stage === 'worksheet' || stage === 'review') {
-    const rows = new Map((pack.worksheet || []).map((r) => [r.id, r]));
+    const rows = new Map((applyDependencies(pack, catalogue).worksheet || []).map((r) => [r.id, r]));
     for (const code of codes) {
       // Every yes/no question of every mandatory criterion needs an answer (a whole criterion may be not applicable).
       let total = 0;
@@ -1596,7 +1614,7 @@ export function criteriaMarkdown(catalogue) {
     '',
     'Each criterion is **mandatory from** the risk tier shown, and recommended below it. Criteria with a condition apply only to products with that feature. **Lowest grade** is the weakest evidence that can support a "meets": A = the reviewer ran, reproduced or measured it; B = the reviewer inspected the thing itself; C = a statement only.',
     '',
-    'Each criterion is judged by its **yes/no questions**: the reviewer answers each one (yes, no, unknown, or n/a with a reason), and the software works out the result (any no: does not meet; any unknown: cannot verify; otherwise meets) and the severity (the most serious "a no is" among the questions answered no). Each yes is one point.',
+    'Each criterion is judged by its **yes/no questions**: the reviewer answers each one (yes, no, unknown, or n/a with a reason), and the software works out the result (any no: does not meet; any unknown: cannot verify; otherwise meets) and the severity (the most serious "a no is" among the questions answered no). Each yes is one point. A question marked "n/a when … is no" asks about something another question asks for: when that one is answered no, the software answers it n/a.',
     '',
   ];
   for (const a of catalogue.areas) {
@@ -1605,7 +1623,7 @@ export function criteriaMarkdown(catalogue) {
     for (const c of cs) {
       const cond = c.when ? `<br>*Only if the product ${c.when.map((w) => catalogue.features[w]).join(' or ')}.*` : '';
       const src = c.source ? `<br>*Source: ${c.source}*` : '';
-      const qs = (c.checks || []).map((q) => `${q.id.split('.')[1]}. ${q.q} (${q.ifNo})`).join('<br>');
+      const qs = (c.checks || []).map((q) => `${q.id.split('.')[1]}. ${q.q} (${q.ifNo}${q.requires ? `; n/a when ${q.requires} is no` : ''})`).join('<br>');
       lines.push(`| ${c.id} | **${c.title}** | ${c.standard}${cond}${src} | ${qs} | ${c.evidence} | Tier ${c.tier} | ${c.minGrade} |`);
     }
     lines.push('');

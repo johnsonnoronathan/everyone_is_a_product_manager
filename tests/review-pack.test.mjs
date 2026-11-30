@@ -257,7 +257,22 @@ test('contributors\' asks: baseline, report revision, database tests, the three-
 
   // #9: Q-04 asks for the three checks of a control, not only the known example.
   const q4 = catalogue.criteria.find((c) => c.id === 'Q-04').checks.map((q) => q.q).join(' ');
-  for (const words of [/fail with the control/, /control removed/, /correct code, including near-misses/]) assert.match(q4, words);
+  for (const words of [/fail with it in place/, /with it removed/, /correct code, including near-misses/]) assert.match(q4, words);
+});
+
+test('dependent questions: when the thing is missing, the software answers the rest n/a', () => {
+  // No agent instruction file: every question about its content becomes n/a, whatever the reviewer wrote, so two
+  // reviewers can't treat the same absence differently.
+  const pack = JSON.parse(readFileSync(EXAMPLE, 'utf8'));
+  const h02 = pack.worksheet.find((r) => r.id === 'H-02');
+  h02.answers = { 'H-02.1': 'no', 'H-02.2': 'yes' };
+  const resolved = new Map(validatePack(pack, catalogue, { stage: 'review' }).filter((e) => e.level === 'error').map((e) => [e.where, e]));
+  assert.equal(resolved.size, 0);
+  assert.equal(worksheetStatus(pack, catalogue).find((x) => x.code === 'H').counts['not-applicable'] >= 4, true);
+  const other = JSON.parse(readFileSync(EXAMPLE, 'utf8'));
+  other.worksheet.find((r) => r.id === 'H-02').answers = { 'H-02.1': 'n/a', 'H-02.2': 'n/a' };
+  const cmp = comparePacks(pack, other, catalogue);
+  assert.equal(cmp.differences.filter((d) => d.id.startsWith('H-02')).length, 0, 'both read as n/a');
 });
 
 test('compare: two inspections agree question by question', () => {

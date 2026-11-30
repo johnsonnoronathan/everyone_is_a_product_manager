@@ -2645,14 +2645,14 @@
     {
       "id": "S-06",
       "finding": "INT-01",
-      "evidence": "The only sign-in is a test stub that accepts any email, and it is switched off in production, where `POST /api/login` answers 404. A missing integration does not meet; it isn't merely unverified.",
+      "evidence": "The only sign-in is a test stub that accepts any email, and it is switched off in production, where `POST /api/login` answers 404. A missing integration does not meet; it isn't merely unverified. The session token is kept in the page's session storage, where page scripts can read it.",
       "answers": {
         "S-06.1": "no",
         "S-06.2": "n/a",
-        "S-06.3": "n/a",
+        "S-06.3": "no",
         "S-06.4": "no"
       },
-      "note": "There are no passwords (real sign-in is to come from a provider), and sessions use a token kept in the page's session storage, not cookies."
+      "note": "There are no passwords: real sign-in is to come from a provider."
     },
     {
       "id": "S-07",
@@ -2876,11 +2876,11 @@
     {
       "id": "O-09",
       "evidence": "The app keeps connections open 65 s and limits request bodies to 10 KB.",
-      "needed": "The load balancer's idle timeout, which must be below 65 s.",
       "answers": {
-        "O-09.1": "unknown",
+        "O-09.1": "no",
         "O-09.2": "yes"
-      }
+      },
+      "fix": "Once the hosting is chosen, write down the load balancer's idle timeout and keep the server's 65 s keep-alive above it."
     },
     {
       "id": "O-10",

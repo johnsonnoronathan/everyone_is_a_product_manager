@@ -107,7 +107,7 @@ The software then works out everything else, so two reviews that agree on the fa
 - **Severity:** the most serious "a no is" among the questions answered `no`. It may move one level for this product (tier 3 data, a feature behind a VPN) only with the reason in `severityReason`; a finding linked to the row must be at least that severe.
 - **Points:** one for each `yes`, out of every question of the mandatory criteria. Unanswered questions count against the total, and questions answered `n/a` are left out. The page and the report show the points per area and in all.
 
-**When the thing a question asks about is missing** (no instruction file, no sign-in, no staging copy), answer `no` where the question asks for something it should provide ("Does it say how to run the tests?"), and `n/a` with the reason where the question asks whether it is free of a danger ("Is it free of secrets?").
+**When the thing a question asks about is missing.** Questions about something another question asks for are marked in `criteria.md` ("n/a when H-01.1 is no"): when that question is answered `no` (there is no instruction file, no staging copy, no backups, no pause switch), the software answers them `n/a` itself, so they need no answer and no note, and two reviewers can't treat the same absence differently. Elsewhere the question says what to answer in the edge case ("yes if nothing retries", "n/a if there is no control"). Anything that should be in what was handed in and isn't is a `no`.
 
 **Four results, and what each needs:**
 

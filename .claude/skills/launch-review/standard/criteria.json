@@ -137,12 +137,14 @@
         {
           "id": "R-03.2",
           "q": "Does the README link to the review page?",
-          "ifNo": "Low"
+          "ifNo": "Low",
+          "requires": "R-03.1"
         },
         {
           "id": "R-03.3",
           "q": "Does `review-pack.mjs gate submission` pass on it?",
-          "ifNo": "Medium"
+          "ifNo": "Medium",
+          "requires": "R-03.1"
         }
       ]
     },
@@ -211,7 +213,8 @@
         {
           "id": "R-06.2",
           "q": "Does staging have its own database and keys, separate from production?",
-          "ifNo": "High"
+          "ifNo": "High",
+          "requires": "R-06.1"
         }
       ]
     },
@@ -300,7 +303,8 @@
         {
           "id": "H-01.2",
           "q": "Does it say how to set up, test and run the project?",
-          "ifNo": "Medium"
+          "ifNo": "Medium",
+          "requires": "H-01.1"
         }
       ]
     },
@@ -318,12 +322,14 @@
         {
           "id": "H-02.1",
           "q": "Does every command in the instruction file work as written?",
-          "ifNo": "Medium"
+          "ifNo": "Medium",
+          "requires": "H-01.1"
         },
         {
           "id": "H-02.2",
           "q": "Does every path and rule it mentions match the code?",
-          "ifNo": "Medium"
+          "ifNo": "Medium",
+          "requires": "H-01.1"
         }
       ]
     },
@@ -341,17 +347,20 @@
         {
           "id": "H-03.1",
           "q": "Does it state the business rules that must never be broken?",
-          "ifNo": "Medium"
+          "ifNo": "Medium",
+          "requires": "H-01.1"
         },
         {
           "id": "H-03.2",
           "q": "Does it say where money and secrets are handled?",
-          "ifNo": "Medium"
+          "ifNo": "Medium",
+          "requires": "H-01.1"
         },
         {
           "id": "H-03.3",
           "q": "Does it name the files never edited by hand and the module boundaries?",
-          "ifNo": "Low"
+          "ifNo": "Low",
+          "requires": "H-01.1"
         }
       ]
     },
@@ -369,12 +378,14 @@
         {
           "id": "H-04.1",
           "q": "Is every recurring problem from the quality history in it as a short rule?",
-          "ifNo": "Medium"
+          "ifNo": "Medium",
+          "requires": "H-01.1"
         },
         {
           "id": "H-04.2",
           "q": "Does each of those rules point to the test or check that enforces it?",
-          "ifNo": "Low"
+          "ifNo": "Low",
+          "requires": "H-01.1"
         }
       ]
     },
@@ -392,17 +403,20 @@
         {
           "id": "H-05.1",
           "q": "Can it be read in full in a few minutes, with details linked out?",
-          "ifNo": "Low"
+          "ifNo": "Low",
+          "requires": "H-01.1"
         },
         {
           "id": "H-05.2",
           "q": "Is it free of secrets?",
-          "ifNo": "High"
+          "ifNo": "High",
+          "requires": "H-01.1"
         },
         {
           "id": "H-05.3",
           "q": "Is it free of contradictions, with itself and with the code?",
-          "ifNo": "Low"
+          "ifNo": "Low",
+          "requires": "H-01.1"
         }
       ]
     },
@@ -667,7 +681,7 @@
         },
         {
           "id": "A-04.2",
-          "q": "Are retries limited, with back-off?",
+          "q": "Is every retry, by the server or the page, limited in number and spaced out? (yes if nothing retries)",
           "ifNo": "Medium"
         },
         {
@@ -724,7 +738,7 @@
       "checks": [
         {
           "id": "A-07.1",
-          "q": "Does production have its own database, separate from development and testing?",
+          "q": "Is production set up to use its own database, separate from development and testing, by its own setting or configuration?",
           "ifNo": "High"
         },
         {
@@ -910,7 +924,7 @@
       "checks": [
         {
           "id": "D-04.1",
-          "q": "Are amounts stored as whole minor units (cents) or a decimal type?",
+          "q": "Does every amount stay in whole minor units (cents) or a decimal type from where it is worked out to where it is stored, never a floating-point number?",
           "ifNo": "High"
         },
         {
@@ -1027,7 +1041,7 @@
         },
         {
           "id": "D-09.3",
-          "q": "Are ambiguous dates refused?",
+          "q": "Are ambiguous dates refused wherever the app reads a date? (n/a if it reads none)",
           "ifNo": "High"
         }
       ]
@@ -1261,7 +1275,7 @@
         },
         {
           "id": "S-06.3",
-          "q": "Are session cookies Secure, HttpOnly and SameSite?",
+          "q": "Is the session token kept where page scripts can't read it (a Secure, HttpOnly, SameSite cookie)?",
           "ifNo": "Medium"
         },
         {
@@ -1348,7 +1362,7 @@
         },
         {
           "id": "S-10.2",
-          "q": "Was every hit triaged?",
+          "q": "Was every hit triaged? (yes if there were none)",
           "ifNo": "High"
         }
       ]
@@ -1712,7 +1726,8 @@
         {
           "id": "O-01.3",
           "q": "Do the checks expose nothing internal?",
-          "ifNo": "Low"
+          "ifNo": "Low",
+          "requires": "O-01.1"
         }
       ]
     },
@@ -1753,12 +1768,14 @@
         {
           "id": "O-03.2",
           "q": "Was a restore tried, and did it work?",
-          "ifNo": "High"
+          "ifNo": "High",
+          "requires": "O-03.1"
         },
         {
           "id": "O-03.3",
           "q": "Is the possible data loss within the agreed limit?",
-          "ifNo": "Medium"
+          "ifNo": "Medium",
+          "requires": "O-03.1"
         }
       ]
     },
@@ -1834,7 +1851,8 @@
         {
           "id": "O-07.2",
           "q": "Was every step tried once, with tools that exist, and did it work?",
-          "ifNo": "Medium"
+          "ifNo": "Medium",
+          "requires": "O-07.1"
         }
       ]
     },
@@ -1858,7 +1876,8 @@
         {
           "id": "O-08.2",
           "q": "Is no data lost when it is paused and resumed?",
-          "ifNo": "High"
+          "ifNo": "High",
+          "requires": "O-08.1"
         }
       ]
     },
@@ -1872,7 +1891,7 @@
       "checks": [
         {
           "id": "O-09.1",
-          "q": "Do keep-alive and time-out settings fit the load balancer?",
+          "q": "Are the server's keep-alive and time-out settings written down for the load balancer in front of it, and do they fit it?",
           "ifNo": "Low"
         },
         {
@@ -1958,7 +1977,7 @@
       "checks": [
         {
           "id": "Q-03.1",
-          "q": "Does each recurring class have a root cause that explains why it keeps happening, found by reading the actual changes?",
+          "q": "Does each recurring class have a root cause that explains why it keeps happening, found by reading the code and the changes behind each occurrence (or by reproducing it where there are no changes)?",
           "ifNo": "Medium"
         }
       ]
@@ -1978,17 +1997,17 @@
         },
         {
           "id": "Q-04.2",
-          "q": "Does a past example of each problem fail with the control in place?",
+          "q": "For every control that exists, does a past example of the problem fail with it in place? (n/a if there is no control)",
           "ifNo": "Medium"
         },
         {
           "id": "Q-04.3",
-          "q": "Does the same example get through with the control removed, or on the commit before it was added?",
+          "q": "For every control that exists, does the same example get through with it removed, or on the commit before it was added? (n/a if there is no control)",
           "ifNo": "Medium"
         },
         {
           "id": "Q-04.4",
-          "q": "Does correct code, including near-misses that look similar, produce no finding from the control?",
+          "q": "For every control that exists, does correct code, including near-misses that look similar, produce no finding? (n/a if there is no control)",
           "ifNo": "Medium"
         }
       ]
@@ -2003,7 +2022,7 @@
       "checks": [
         {
           "id": "Q-05.1",
-          "q": "Does each bug fix in a sample of fix commits add a test that fails without the fix?",
+          "q": "Does each bug fix in a sample of fix commits add a test that fails without the fix? (n/a if there are no fix commits)",
           "ifNo": "Medium"
         }
       ]
@@ -2074,7 +2093,7 @@
       "checks": [
         {
           "id": "Q-09.1",
-          "q": "Are the defects per problem class compared with the previous review?",
+          "q": "Are the defects per problem class compared with the previous review? (n/a only if there has been no earlier review)",
           "ifNo": "Low"
         }
       ]
@@ -2094,7 +2113,7 @@
         },
         {
           "id": "U-01.2",
-          "q": "Did the product owner agree them before testing?",
+          "q": "Is there a record (who and when) of the product owner agreeing the criteria before testing?",
           "ifNo": "Medium"
         },
         {

@@ -14,11 +14,11 @@ Main branch: `origin/main` at `fa296a2`, fetched 2026-10-27 · this report: vers
 
 | Question | Answer | Evidence |
 |---|---|---|
-| 1. Is the test harness properly set up? | **No** | 8 of 28 harness questions answered yes; of the 6 kinds of problem that came back, 3 have no automatic test that would catch them and 3 are only partly caught |
+| 1. Is the test harness properly set up? | **No** | 8 of 19 harness questions answered yes; of the 6 kinds of problem that came back, 3 have no automatic test that would catch them and 3 are only partly caught |
 | 2. Are the performance tests comprehensive? | **Partly** | 4 of 8 kinds of performance test run; 4 passed, 0 failed |
 | 3. Does the architecture review cover hidden problems? | **Yes** | 9 of 9 places examined; 12 hidden problems found |
 
-- The test harness is not set up: 8 of 28 harness questions are answered yes (2 of 14 checks fully met), and of the 6 kinds of problem that came back, 3 have no automatic test that would catch them and 3 are only partly caught. Expect the same bugs to return after the next change.
+- The test harness is not set up: 8 of 19 harness questions are answered yes (2 of 14 checks fully met), and of the 6 kinds of problem that came back, 3 have no automatic test that would catch them and 3 are only partly caught. Expect the same bugs to return after the next change.
 - The performance tests are not fully comprehensive: 4 of 8 kinds this product needs were not run (beyond capacity, long run, page speed on phones, on a production-like setup). All 4 that were run passed.
 - The review looked in all 9 places where hidden problems usually sit. It found 12 problems there.
 
@@ -65,20 +65,11 @@ Main branch: `origin/main` at `fa296a2`, fetched 2026-10-27 · this report: vers
 
 *The tests, automatic checks and AI-agent instructions that stop the next change, by a person or an AI agent, from breaking something or bringing an old bug back.*
 
-**Evidence.** 8 of 28 harness questions answered yes; 2 of 14 checks fully met.
+**Evidence.** 8 of 19 harness questions answered yes; 2 of 14 checks fully met.
 
 Answered no, or not known:
 
 - H-01 Is there an agent instruction file (AGENTS.md, CLAUDE.md or similar) at the root? **No**
-- H-01 Does it say how to set up, test and run the project? **No**
-- H-02 Does every command in the instruction file work as written? **No**
-- H-02 Does every path and rule it mentions match the code? **No**
-- H-03 Does it state the business rules that must never be broken? **No**
-- H-03 Does it say where money and secrets are handled? **No**
-- H-03 Does it name the files never edited by hand and the module boundaries? **No**
-- H-04 Is every recurring problem from the quality history in it as a short rule? **No**
-- H-04 Does each of those rules point to the test or check that enforces it? **No**
-- H-05 Can it be read in full in a few minutes, with details linked out? **No**
 - H-06 Does every business rule have an automated test? **No**
 - H-07 Do the browser tests also check what should disappear? **No**
 - H-08 Is there an automated test with malformed and invalid input? **No**
@@ -95,10 +86,10 @@ In place: H-09 Tests are reliable; H-13 Changes get an independent review.
 Missing or unproven:
 
 - H-01 Agent instructions exist (does not meet). Found: No AGENTS.md, CLAUDE.md or similar anywhere in the repository, although an AI coding assistant wrote and fixed the code.
-- H-02 Agent instructions are true (does not meet). Found: There is no instruction file whose commands could be checked.
-- H-03 Agents know the rules and boundaries (does not meet). Found: The business rules and boundaries exist only in review reports and code; agents aren't told them.
-- H-04 Lessons are recorded for agents (does not meet). Found: None of the six recurring problems (Quality history) is recorded where an agent would read it.
-- H-05 Agent instructions are lean and safe (does not meet). Found: No instruction file.
+- H-02 Agent instructions are true (not applicable). Found: There is no instruction file whose commands could be checked.
+- H-03 Agents know the rules and boundaries (not applicable). Found: The business rules and boundaries exist only in review reports and code; agents aren't told them.
+- H-04 Lessons are recorded for agents (not applicable). Found: None of the six recurring problems (Quality history) is recorded where an agent would read it.
+- H-05 Agent instructions are lean and safe (not applicable). Found: No instruction file.
 - H-06 Every promise has a test (does not meet). Fix: Add a test that two different addresses can each buy, and that one address can't buy twice.
 - H-07 Tests check outcomes (does not meet). Found: Tests check orders, charges and messages, but not what should disappear: the sign-in box stayed visible for three rounds.
 - H-08 Failure paths are tested (does not meet). Found: Covered: tampered price, double click, other users' orders, slow and failing payments, missing address, too early, paused. Not covered: malformed requests and restarts, two of the recurring problems under Quality history.
@@ -119,7 +110,7 @@ Missing or unproven:
 | Load and race tests | Yes: Race test, Load test | — |
 | Automatic scans | **No** | Bad input crashes the app or is quietly accepted (6 times) |
 
-**Conclusion.** The test harness is not set up: 8 of 28 harness questions are answered yes (2 of 14 checks fully met), and of the 6 kinds of problem that came back, 3 have no automatic test that would catch them and 3 are only partly caught. Expect the same bugs to return after the next change.
+**Conclusion.** The test harness is not set up: 8 of 19 harness questions are answered yes (2 of 14 checks fully met), and of the 6 kinds of problem that came back, 3 have no automatic test that would catch them and 3 are only partly caught. Expect the same bugs to return after the next change.
 
 ### 3.2 Are the performance tests comprehensive? Partly
 
@@ -479,16 +470,16 @@ Every criterion in the standard, including those that don't apply to this produc
 | Area | Points (yes answers) | Meet | Don't meet | Can't verify | Don't apply |
 |---|---|---|---|---|---|
 | R Reviewability | 19 of 22 | 6 | 3 | 0 | 0 |
-| H Harness | 8 of 28 | 2 | 11 | 1 | 0 |
+| H Harness | 8 of 19 | 2 | 7 | 1 | 4 |
 | A Architecture | 17 of 25 | 8 | 2 | 2 | 0 |
 | D Data and business rules | 11 of 24 | 5 | 8 | 0 | 0 |
-| S Security | 16 of 24 | 5 | 3 | 3 | 4 |
+| S Security | 16 of 25 | 5 | 3 | 3 | 4 |
 | P Performance | 16 of 22 | 6 | 2 | 2 | 0 |
-| O Operations | 9 of 22 | 2 | 3 | 5 | 0 |
+| O Operations | 9 of 22 | 2 | 4 | 4 | 0 |
 | Q Quality history | 9 of 16 | 5 | 4 | 0 | 0 |
 | U Acceptance and report | 10 of 13 | 6 | 2 | 0 | 0 |
 
-Checklist points in all: **115 of 196**.
+Checklist points in all: **115 of 188**.
 
 ## Appendix C. Glossary
 
