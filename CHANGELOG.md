@@ -9,11 +9,11 @@
 
 ### A versioned checklist
 - **Every criterion and question records the version it was added in.** The versions of the standard are listed, with what changed, at the end of `criteria.md`.
-- **Retire, then remove.** A criterion or question that is no longer wanted is retired, with why and what replaces it. It stays so older reviews can still be read, but new reviews don't answer it and it doesn't count. Later it is removed, and its ID is never used again.
+- **Retire, then remove.** A criterion or question that is no longer wanted is retired, with why and what replaces it. It stays so older reviews can still be read, but new reviews don't answer it and it doesn't count. Once a released version has retired it, it can be removed, and its ID is never used again. Nothing is retired or removed in a version already released.
 - **A change in meaning gets a new ID; a change in wording is recorded.** A change of severity counts as a change too.
-- **Each review is worked out against the version it records,** so its results and score don't move when the standard does. A new review that answers a retired question is told what replaced it.
+- **Each review is worked out against the version it records,** as that version was released: every released version is kept complete, so later rewording, a new severity or a removal can't move an older review's results or score. A new review that answers a retired question is told what replaced it.
 - **`compare` works across versions.** It compares on what both versions share, and lists what only one has and what was reworded in between.
-- **Software enforces the rules.** `review-pack.mjs criteria` refuses an ID that went missing, was reused, or changed without a new version. `review-pack.mjs freeze` records a released version (`released.json`, now holding 1.0 and 1.1), and the release workflow checks it. Recording 1.0 brought one change to light: Q-04's requirement was reworded in 1.1 (#9); it is now recorded as a revision.
+- **Software enforces the rules.** `review-pack.mjs criteria` refuses an ID that went missing, was reused, or changed without a new version. `review-pack.mjs freeze` records a released version complete (`released.json`, now holding 1.0 and 1.1), and the release workflow checks it. Recording 1.0 brought one change to light: Q-04's requirement was reworded in 1.1 (#9); it is now recorded as a revision.
 
 ### Commit messages in other languages (#7)
 - **`history-scan.mjs` reads Chinese commit messages and tickets as well as English.** Its keywords are in one file per language (`history-keywords/en.json`, `zh-CN.json`), and every Chinese term gives its meaning in English. `--lang` limits the scan to some languages.

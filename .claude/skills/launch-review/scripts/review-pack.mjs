@@ -39,9 +39,12 @@ export function loadCatalogue(path = CATALOGUE_PATH) {
 // retired with deprecated: { in, why, replacedBy } and stays in the catalogue, so older reviews can still be read and
 // compared; later it is removed and its ID listed under removed, never to be used again. A change in meaning gets a
 // new ID; a change in wording only is recorded under revisions. A review is worked out against the version it records.
+// Each released version is kept complete in released.json (every criterion and question as it stood, removed ones
+// too), and a review made against it is worked out from that copy, so later changes can't move its results or score.
 export const RELEASED_PATH = join(HERE, '..', 'standard', 'released.json');
 const FULL = Symbol('full catalogue');
 const AT = Symbol('catalogue version');
+const RELEASED = Symbol('released versions');
 
 export function versionCmp(a, b) {
   const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number);
@@ -51,12 +54,29 @@ export function versionCmp(a, b) {
 const activeAt = (item, v) => versionCmp(item.since || '0', v) <= 0 && !(item.deprecated && versionCmp(item.deprecated.in, v) <= 0);
 export const fullCatalogue = (catalogue) => catalogue[FULL] || catalogue;
 
-// The catalogue as it stood at a version: items added later, and items retired by then, are left out.
+let diskReleased;
+export function loadReleased(path = RELEASED_PATH) {
+  if (path !== RELEASED_PATH) return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : {};
+  if (!diskReleased) diskReleased = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : {};
+  return diskReleased;
+}
+// The released versions a catalogue is read with: those given to withReleased, or released.json.
+export const releasedOf = (catalogue) => fullCatalogue(catalogue)[RELEASED] || loadReleased();
+export function withReleased(catalogue, released) {
+  const out = { ...fullCatalogue(catalogue) };
+  Object.defineProperty(out, RELEASED, { value: released });
+  return out;
+}
+
+// The catalogue as it stood at a version: for a released version, its own complete copy; for the version being
+// worked on, the current file. Items added later, and items retired by then, are left out.
 export function catalogueAt(catalogue, version) {
   const full = fullCatalogue(catalogue);
   version = version || full.standard;
   if (catalogue[AT] === version) return catalogue;
-  const criteria = full.criteria.filter((c) => activeAt(c, version)).map((c) => ({ ...c, checks: (c.checks || []).filter((q) => activeAt(q, version)) }));
+  const kept = version !== full.standard ? releasedOf(full)[version] : undefined;
+  const source = kept ? kept.criteria : full.criteria;
+  const criteria = source.filter((c) => activeAt(c, version)).map((c) => ({ ...c, checks: (c.checks || []).filter((q) => activeAt(q, version)) }));
   const out = { ...full, standard: version, criteria };
   Object.defineProperty(out, FULL, { value: full });
   Object.defineProperty(out, AT, { value: version });
@@ -91,12 +111,8 @@ export function fingerprint(item) {
 }
 const allItems = (catalogue) => fullCatalogue(catalogue).criteria.flatMap((c) => [c, ...(c.checks || [])]);
 
-export function loadReleased(path = RELEASED_PATH) {
-  return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : {};
-}
-
 // The version rules, checked against the snapshots of released versions (released.json). Returns a list of problems.
-export function checkVersions(catalogue, released = loadReleased()) {
+export function checkVersions(catalogue, released = releasedOf(catalogue)) {
   const full = fullCatalogue(catalogue);
   const problems = [];
   const listed = (full.versions || []).map((v) => v.version);
@@ -134,26 +150,45 @@ export function checkVersions(catalogue, released = loadReleased()) {
     if (!r.in || !listed.includes(r.in) || !filled(r.why)) problems.push(`Removed ${r.id}: give in (a listed version) and why.`);
     if (items.has(r.id)) problems.push(`${r.id} was removed in ${r.in} and its ID can't be used again: give the item a new ID.`);
   }
+  // Everything ever released: each ID with its definition in the latest version that had it.
   const versions = Object.keys(released).sort(versionCmp);
   const ever = new Map();
-  for (const v of versions) for (const id of Object.keys(released[v])) ever.set(id, v);
-  for (const [id, v] of ever) if (!items.has(id) && !removed.has(id)) problems.push(`${id} (in released standard ${v}) is missing. Retire it first (deprecated), then list it under removed; its ID is never reused.`);
+  for (const v of versions) for (const c of released[v].criteria || []) for (const item of [c, ...(c.checks || [])]) ever.set(item.id, { v, item });
   const latest = versions[versions.length - 1];
+  const wasRemoved = new Map(latest ? (released[latest].removed || []).map((r) => [r.id, r]) : []);
+  for (const [id, { v }] of ever) if (!items.has(id) && !removed.has(id)) problems.push(`${id} (in released standard ${v}) is missing. Retire it first (deprecated), then list it under removed; its ID is never reused.`);
   if (latest) {
     if (versionCmp(full.standard, latest) < 0) problems.push(`criteria.json says standard ${full.standard}, older than the released ${latest}.`);
-    const snap = released[latest];
-    let changed = [...removed.values()].some((r) => r.in && versionCmp(r.in, latest) > 0);
+    const before = new Map((released[latest].criteria || []).flatMap((c) => [c, ...(c.checks || [])]).map((x) => [x.id, x]));
+    let changed = false;
+    // What a released version recorded about removals can't change, and a new removal needs an item retired in a released version.
+    for (const [id, r] of wasRemoved) if (JSON.stringify(removed.get(id)) !== JSON.stringify(r)) problems.push(`The removal of ${id} was recorded in standard ${latest} and can't change.`);
+    for (const [id, r] of removed) {
+      if (wasRemoved.has(id)) continue;
+      changed = true;
+      if (r.in && versionCmp(r.in, latest) <= 0) problems.push(`${id} can't be removed in ${r.in}: standard ${latest} is already released. Remove it in a later version.`);
+      if (!before.get(id)?.deprecated) problems.push(`${id} must be retired in a released version before it is removed.`);
+    }
     for (const [id, item] of items) {
-      if (!ever.has(id)) {
+      const old = before.get(id);
+      if (!old) {
         changed = true;
-        if (item.since && versionCmp(item.since, latest) <= 0) problems.push(`${id} is new since standard ${latest} was released, so its "since" must be later than ${latest}.`);
+        if (ever.has(id)) problems.push(`${id} was released before and dropped; its ID can't come back.`);
+        else if (item.since && versionCmp(item.since, latest) <= 0) problems.push(`${id} is new since standard ${latest} was released, so its "since" must be later than ${latest}.`);
         continue;
       }
-      if (item.deprecated && versionCmp(item.deprecated.in, latest) > 0) changed = true;
-      if (snap[id] === undefined || snap[id] === fingerprint(item)) continue;
+      if ((old.since || '') !== (item.since || '')) problems.push(`${id}: "since" was ${old.since} in released standard ${latest} and can't change.`);
+      if (old.deprecated && JSON.stringify(old.deprecated) !== JSON.stringify(item.deprecated)) problems.push(`${id} was retired in ${old.deprecated.in}, as recorded in standard ${latest}; that can't change, and a retired ID can't come back.`);
+      if (!old.deprecated && item.deprecated) {
+        changed = true;
+        if (versionCmp(item.deprecated.in, latest) <= 0) problems.push(`${id} can't be retired in ${item.deprecated.in}: standard ${latest} is already released. Retire it in a later version.`);
+      }
+      const earlier = (r) => (r || []).filter((x) => versionCmp(x.in, latest) <= 0);
+      if (JSON.stringify(earlier(old.revisions)) !== JSON.stringify(earlier(item.revisions))) problems.push(`${id}: revisions recorded up to standard ${latest} can't change.`);
+      if (fingerprint(old) === fingerprint(item)) continue;
       changed = true;
-      if (!(item.revisions || []).some((r) => versionCmp(r.in, latest) > 0 && r.was === snap[id])) {
-        problems.push(`${id} has changed since standard ${latest}. If its meaning changed, give it a new ID and retire ${id} (deprecated: { in, why, replacedBy }). If only the wording did, add revisions: [{ "in": "${full.standard}", "was": ${JSON.stringify(snap[id])}, "why": "…" }].`);
+      if (!(item.revisions || []).some((r) => versionCmp(r.in, latest) > 0 && r.was === fingerprint(old))) {
+        problems.push(`${id} has changed since standard ${latest}. If its meaning changed, give it a new ID and retire ${id} (deprecated: { in, why, replacedBy }). If only the wording did, add revisions: [{ "in": "${full.standard}", "was": ${JSON.stringify(fingerprint(old))}, "why": "…" }].`);
       }
     }
     if (changed && versionCmp(full.standard, latest) <= 0) problems.push(`The checklist has changed since standard ${latest} was released: raise "standard" and list the new version under versions.`);
@@ -161,10 +196,17 @@ export function checkVersions(catalogue, released = loadReleased()) {
   return problems;
 }
 
-// What gets recorded when a version is released: every ID with the text that decides how it is judged.
+// What gets recorded when a version is released: every criterion and question as it stands, and the removals.
 export function snapshot(catalogue) {
-  return Object.fromEntries(allItems(catalogue).map((item) => [item.id, fingerprint(item)]));
+  const full = fullCatalogue(catalogue);
+  return JSON.parse(JSON.stringify({ criteria: full.criteria, removed: full.removed || [] }));
 }
+// What decides how a version judges: every ID with its text, when it was added and retired, and the removals.
+const judging = (snap) => JSON.stringify({
+  items: (snap.criteria || []).flatMap((c) => [c, ...(c.checks || [])]).map((x) => [x.id, fingerprint(x), x.since || '', x.deprecated?.in || '']),
+  removed: (snap.removed || []).map((r) => [r.id, r.in]),
+});
+export const sameJudging = (a, b) => !!a && !!b && judging(a) === judging(b);
 
 // ---------- the score ----------
 // The share of the questions that apply answered yes, from 0 to 100: 100 only when every one is yes and 0 only when
@@ -1956,7 +1998,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const released = loadReleased();
     const v = catalogue.standard;
     const snap = snapshot(catalogue);
-    const same = released[v] && JSON.stringify(released[v]) === JSON.stringify(snap);
+    const same = sameJudging(released[v], snap);
     if (args.includes('--check')) {
       console.log(same ? `Standard ${v} is recorded as released.` : released[v] ? `Standard ${v} has changed since it was recorded as released: raise the version.` : `Standard ${v} is not recorded as released yet: run review-pack.mjs freeze.`);
       process.exit(same ? 0 : 1);
@@ -1966,7 +2008,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     if (released[v] && !same) { console.error(`Standard ${v} was already released with different text: raise the version instead.`); process.exit(1); }
     if (same) { console.log(`Standard ${v} is already recorded.`); process.exit(0); }
     writeFileSync(RELEASED_PATH, JSON.stringify({ ...released, [v]: snap }, null, 2) + '\n');
-    console.log(`Recorded standard ${v}: ${Object.keys(snap).length} IDs.`);
+    console.log(`Recorded standard ${v}: ${snap.criteria.flatMap((c) => [c, ...(c.checks || [])]).length} IDs.`);
   } else {
     console.error('Usage:\n  review-pack.mjs validate <pack.json> [--stage submission|review]\n  review-pack.mjs gate <submission|worksheet|review> <pack.json> [--areas S,A] [--readme README.md] [--scans dir]\n  review-pack.mjs render <pack.json> <out.html> [--fragment]\n  review-pack.mjs report <pack.json> <REPORT.md>\n  review-pack.mjs compare <first.json> <second.json> [out.md]\n  review-pack.mjs template <out.json> [--tier 1|2|3] [--features a,b] [--stage review]\n  review-pack.mjs status <pack.json>\n  review-pack.mjs merge <pack.json> <rows.json>...\n  review-pack.mjs criteria <out.md>\n  review-pack.mjs freeze [--check]');
     process.exit(2);
