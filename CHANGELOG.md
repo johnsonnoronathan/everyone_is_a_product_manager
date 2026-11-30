@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 (2026-11-30): a grading rubric and the author's self-check
 
 ### The grading rubric
 - **One page that says how a project is graded:** `standard/rubric.md`. It covers what each answer counts for, how serious a "no" is, how answers become each item's result, the score with a worked example from the demo, the verdict rules, which items count at each risk tier, evidence grades, the nine areas, the three questions and the versions. There is no pass mark and there are no score bands: the score shows how much of the checklist is met, and the verdict decides delivery.
