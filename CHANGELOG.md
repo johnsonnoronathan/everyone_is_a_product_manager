@@ -20,7 +20,7 @@
 - The README says what to do if an older clone reports "Filename too long".
 
 ### Scoring by yes/no questions
-- **Every checklist item is now a few yes/no questions** (208 in all), each about one fact the inspector can see or run, and each saying what a "no" means (Critical, High, Medium or Low). They are listed in `criteria.md`.
+- **Every checklist item is now a few yes/no questions**, each about one fact the inspector can see or run, and each saying what a "no" means (Critical, High, Medium or Low). They are listed in `criteria.md`.
 - **The software works out the rest from the answers:**
   - each item's result: any no, does not meet; any unknown, cannot verify;
   - its severity: the most serious "no";
@@ -30,10 +30,9 @@
 - **The harness answer is counted on its questions**, so one failing question costs one point, not the whole item.
 - **`review-pack.mjs compare`** counts how often two inspections agree, question by question, and lists every difference.
 - **The gates count questions answered**, per area. The template lays out every question.
-- **A rule for missing things:** answer no where the missing thing should provide something, and n/a (with why) where the question asks whether it is free of a danger.
-- **Questions that depend on another are answered by software.** When "is there an instruction file?", "is there a staging copy?", "do backups run?" or "can it be paused?" is answered no, the questions about that thing are answered n/a automatically, instead of each reviewer deciding how to treat the absence.
+- **Missing things:** anything that should be in what was handed in and isn't is a no. **Questions that depend on another are answered by software:** when "is there an instruction file?", "is there a staging copy?", "do backups run?" or "can it be paused?" is answered no, the questions about that thing are answered n/a automatically, instead of each reviewer deciding how to treat the absence.
 - **Consistency, measured.** Two fresh inspections of the same version, run independently, gave the same verdict, the same three answers and the same points, and the same answer on 197 of 203 questions (97%); with dependent questions answered by software, 198 of 203 (98%). The five remaining differences came from questions that left room for judgement (a production setup that doesn't exist yet, a claim of approval without a record, a first review, an amount type declared but not enforced, a load balancer nobody configured); their wording now settles each case. Before yes/no scoring, an independent review matched the reference on 72% of criteria.
-- **The demo's worked example is answered question by question:** 115 of 193 points. Two items changed result, both stricter (the README doesn't name the main journeys; the load test never ran on a production-like setup), and the verdict is unchanged.
+- **The demo's worked example is answered question by question.** Two items changed result, both stricter (the README doesn't name the main journeys; the load test never ran on a production-like setup), and the verdict is unchanged.
 
 ## 0.3.0 (2026-10-28): the inspection report
 
