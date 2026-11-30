@@ -225,7 +225,7 @@ export function scoreOf(yes, total) {
 // would stop delivery, and fixes the obvious "no" answers first. It is labelled as the author's own view everywhere:
 // the reviewer checks every answer, and an author's word (evidence grade C) never proves a "meets".
 export const RUBRIC_URL = 'https://github.com/johnsonnoronathan/everyone_is_a_product_manager/blob/main/.claude/skills/launch-review/standard/rubric.md';
-export const SELF_CHECK_NOTE = "The author's own answers, before any review. Provisional: the reviewer checks every answer, and the author's word never proves that an item is met.";
+export const SELF_CHECK_NOTE = "The author's own answers, before any review. The reviewer checks every answer, and the author's word never proves that an item is met.";
 
 export function selfCheckPack(pack) {
   const sc = pack.selfCheck || {};
