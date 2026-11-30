@@ -163,7 +163,7 @@ The reviewer may always choose a stricter verdict (for example NO-GO because a c
 
 Bugs that came back once will come back again unless the reason they happen is fixed. Section 12 records that work:
 
-1. **Collect.** Run `history-scan.mjs` on the repository (fix commits, reverts, hotspots). Add the issue tracker (`--issues`, from `gh issue list --json ...`), incident notes and earlier review reports.
+1. **Collect.** Run `history-scan.mjs` on the repository (fix commits, reverts, hotspots). Its keywords cover English and Chinese (simplified); when most fix commits match no class it says so, and the reviewer groups them by reading. Add the issue tracker (`--issues`, from `gh issue list --json ...`), incident notes and earlier review reports.
 2. **Group.** Put each defect in a problem class: bad input and crashes; concurrency and double actions; outside services and time-outs; access and secrets; configuration and deploys; wrong data; performance; screens; tests and tooling. The scan proposes classes from keywords; the reviewer corrects them by reading the changes.
 3. **Find the root cause** of every class with two or more occurrences: why does it keep happening? A root cause is a design or process gap ("payment outcomes were modelled as success or failure only; nothing represented *unknown*"), not the last bug ("a timeout was too short").
 4. **Add a control** that catches the next one automatically: a test, a code-scanning rule, a database constraint, a type, a CI gate. Check it three ways: a past example fails with it; the same example gets through without it (or on the commit before it was added), which shows the control is what catches it; and correct code, including near-misses that look similar, produces no finding, so it won't block good changes. A control written from the known examples is trained on them: where possible, keep one example back and report its result separately.
@@ -194,7 +194,7 @@ node $S/scripts/review-pack.mjs status launch-review/review-pack.json           
 node $S/scripts/review-pack.mjs gate review launch-review/review-pack.json         # reviewer, before signing [--scans dir]
 node $S/scripts/review-pack.mjs render launch-review/review-pack.json launch-review/review.html
 node $S/scripts/review-pack.mjs report launch-review/review-pack.json launch-review/REPORT.md   # the written report, same record
-node $S/scripts/history-scan.mjs . review/history [--since 2025-01-01] [--issues issues.json]
+node $S/scripts/history-scan.mjs . review/history [--since 2025-01-01] [--issues issues.json] [--lang en,zh-CN]
 ```
 The gates are the pass/fail. `validate --stage submission|review` prints only the checker's messages, without the counts, which is handy while filling in the pack.
 

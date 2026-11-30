@@ -113,8 +113,10 @@ Scanner output is a list of **leads**: triage every hit by reading the code. Rec
 
 **Quality history.** Find what keeps going wrong before reviewing the code, so the review knows where to look:
 ```bash
-node <skill-dir>/scripts/history-scan.mjs <project-dir> launch-review/history [--since <date>] [--issues issues.json]
+node <skill-dir>/scripts/history-scan.mjs <project-dir> launch-review/history [--since <date>] [--issues issues.json] [--lang en,zh-CN]
 ```
+The keywords cover English and Chinese (simplified) by default (`scripts/history-keywords/`). If the scan warns that most fix commits match no problem class, the team writes in another language or its own style: read a sample of the unmatched commits and group them yourself, and say so in Quality history.
+
 Add the issue tracker if you can (`gh issue list --state all --limit 1000 --json number,title,body,labels,state,createdAt,closedAt > issues.json`), plus incident notes and earlier review reports. The scan's classes come from keywords: for every class with two or more occurrences, read the actual changes, then name the **root cause** (why it keeps happening: a design or process gap, not the last bug), the **control** that would catch the next one automatically (and whether it exists and runs), checked three ways: a past example fails with the control, the same example gets through without it (or on the commit before it was added), and correct code, including near-misses that look similar, produces no finding (write it in `controlCheck`; a held-out example not used while writing the control is reported separately), a one-line **agent rule** for the instruction file, and the **kinds of test that would catch the next one** in `catchWith` (from `unit`, `integration`, `end-to-end`, `visual`, `self-check`, `load`, `scan`). The report turns `catchWith` into its harness recommendation: which kinds of test to add or strengthen, and which skills help. Method: `standard/review-standard.md` §5. The hotspot files get the closest reading in Phase 3.
 
 ### Phase 3: Expert review (five lenses)

@@ -2,7 +2,10 @@
 // Collect a project's defect history from git (and optionally an issue export) and group it into
 // problem classes, so recurring problems and their hotspots stand out.
 //
-//   node history-scan.mjs <repo-dir> <out-dir> [--since 2025-01-01] [--path src/] [--issues issues.json] [--all-files]
+//   node history-scan.mjs <repo-dir> <out-dir> [--since 2025-01-01] [--path src/] [--issues issues.json] [--all-files] [--lang en,zh-CN]
+//
+// Keywords come from the files in history-keywords/, one per language (en.json, zh-CN.json). All of them are used
+// unless --lang names some. To add a language, copy en.json, translate the terms and give each one its meaning.
 //
 // Hotspots count code files only; --all-files includes documentation and data files too.
 //
@@ -13,30 +16,64 @@
 // Output: <out-dir>/history.md (for people) and <out-dir>/history.json (for the review pack).
 // The classes come from keywords, so they are leads: read the commits behind each class before naming a root cause.
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const FIX = /\b(fix(e[sd])?|bug(fix)?|hotfix|patch(ed)?|regression|broken|crash(e[sd])?|repair(ed)?|resolve[sd]?|incident|workaround|revert(s|ed)?)\b|^fix(\(.+\))?!?:/i;
-export const REVERT = /^revert\b|this reverts commit/i;
 export const AI_TRAILER = /co-authored-by:.*\b(claude|copilot|cursor|codex|gemini|aider|devin|openai|anthropic)\b|generated (with|by) .*\b(claude|copilot|cursor|codex|gemini|chatgpt)\b/i;
 
-// Problem classes, in the order they are reported. A defect can fall into several.
-export const CLASSES = [
-  { key: 'input', name: 'Bad input and crashes', re: /\b(crash\w*|malformed|invalid|validat\w*|pars(e|es|ed|ing|er)|null|undefined|nan|exception|unhandled|500|bad request|sanitis\w*|sanitiz\w*|encoding|escap\w*)\b/i },
-  { key: 'concurrency', name: 'Concurrency, duplicates and double actions', re: /\b(race|concurren\w*|double|duplicat\w*|idempoten\w*|oversell\w*|oversold|sold more|more than (we had|in stock)|deadlock|lock(s|ing)?|atomic\w*|twice|in parallel|simultaneous)\b/i },
-  { key: 'external', name: 'Outside services, time-outs and retries', re: /\b(time-?outs?|timed out|hang(s|ing)?|slow (payment|provider|api|response)|provider|webhooks?|third[- ]party|upstream|retr(y|ies|ied)|backoff|network|unreachable|charged but|spins?|spinning)\b/i },
-  { key: 'access', name: 'Access control, sign-in and secrets', re: /\b(auth\w*|permission\w*|access control|unauthori[sz]ed|forbidden|role|idor|secret\w*|tokens?|password\w*|csrf|xss|injection|cors|session\w*|login|sign[- ]?in|security|vulnerab\w*|cve-\d+)\b/i },
-  { key: 'config', name: 'Configuration, start-up and deploys', re: /\b(config\w*|env(ironment)?( var(iable)?s?)?|settings?|feature flags?|start-?up|restart\w*|boot|deploy\w*|migrations?|schema|rollback|roll back|production mode|\.env)\b/i },
-  { key: 'data', name: 'Wrong data and calculations', re: /\b(wrong|incorrect|totals?|prices?|amounts?|round(ing)?|currenc\w*|time ?zones?|dates?|stock|inventory|balances?|calculat\w*|mismatch\w*|inconsisten\w*|off[- ]by[- ]one|precision)\b/i },
-  { key: 'performance', name: 'Performance and resources', re: /\b(perf\w*|slow(ness)?|memory|leaks?|n\+1|cach\w*|latency|cpu|throughput|pool|overload\w*|scal(e|ing))\b/i },
-  // Only words about how things look: "page" and "button" appear in almost every ticket and would pull everything in here.
-  { key: 'ui', name: 'Screens and display', re: /\b(ui|ux|css|layout|display\w*|render\w*|mobile|phone|style\w*|modal|dark mode|responsive|accessib\w*|a11y|visible|invisible|hidden|overlap\w*|disappear\w*|go(es)? away|still show\w*|misaligned|cut off|font)\b/i },
-  { key: 'tests', name: 'Tests, tooling and CI', re: /\b(flak(y|iness)|tests?|ci|lint\w*|build|type ?check\w*|types?|compile\w*|tooling)\b/i },
+// Problem classes, in the order they are reported. A defect can fall into several. Their keywords are in history-keywords/.
+export const CLASS_NAMES = [
+  { key: 'input', name: 'Bad input and crashes' },
+  { key: 'concurrency', name: 'Concurrency, duplicates and double actions' },
+  { key: 'external', name: 'Outside services, time-outs and retries' },
+  { key: 'access', name: 'Access control, sign-in and secrets' },
+  { key: 'config', name: 'Configuration, start-up and deploys' },
+  { key: 'data', name: 'Wrong data and calculations' },
+  { key: 'performance', name: 'Performance and resources' },
+  { key: 'ui', name: 'Screens and display' },
+  { key: 'tests', name: 'Tests, tooling and CI' },
 ];
 
-export function classify(text) {
-  const hits = CLASSES.filter((c) => c.re.test(text)).map((c) => c.key);
+const KEYWORD_DIR = fileURLToPath(new URL('./history-keywords/', import.meta.url));
+export const LANGUAGES = readdirSync(KEYWORD_DIR).filter((f) => f.endsWith('.json')).sort()
+  .map((f) => JSON.parse(readFileSync(join(KEYWORD_DIR, f), 'utf8')));
+
+// A term list is an array of regular-expression fragments, or an object from fragment to its meaning in English.
+const termsOf = (list) => (Array.isArray(list) ? list : Object.keys(list || {}));
+const NEVER = '(?!)';
+
+// Builds the regular expressions for the chosen languages (all by default).
+export function keywordSet(codes) {
+  const langs = codes ? LANGUAGES.filter((l) => codes.includes(l.language)) : LANGUAGES;
+  const unknown = (codes || []).filter((c) => !LANGUAGES.some((l) => l.language === c));
+  if (unknown.length) throw new Error(`No keyword file for ${unknown.join(', ')}. Available: ${LANGUAGES.map((l) => l.language).join(', ')}.`);
+  const build = (pick, { extra = [], bounded = true } = {}) => {
+    const parts = [...extra];
+    for (const l of langs) {
+      const terms = termsOf(pick(l));
+      if (terms.length) parts.push(bounded && l.wordBoundaries ? `\\b(?:${terms.join('|')})\\b` : `(?:${terms.join('|')})`);
+    }
+    return new RegExp(parts.join('|') || NEVER, 'i');
+  };
+  return {
+    languages: langs.map((l) => ({ code: l.language, name: l.name })),
+    fix: build((l) => l.fix, { extra: ['^fix(\\(.+\\))?!?:'] }),
+    revert: build((l) => l.revert, { extra: ['this reverts commit'] }),
+    defectWords: build((l) => l.defectWords),
+    defectLabel: build((l) => l.defectLabels, { bounded: false }),
+    requestLabel: build((l) => l.requestLabels, { bounded: false }),
+    classes: CLASS_NAMES.map((c) => ({ ...c, re: build((l) => l.classes?.[c.key]) })),
+  };
+}
+
+const ALL = keywordSet();
+export const FIX = ALL.fix;
+export const REVERT = ALL.revert;
+export const CLASSES = ALL.classes;
+
+export function classify(text, classes = CLASSES) {
+  const hits = classes.filter((c) => c.re.test(text)).map((c) => c.key);
   return hits.length ? hits : ['other'];
 }
 
@@ -57,27 +94,33 @@ export function readCommits(dir, { since, path } = {}) {
 
 const labelNames = (labels) => (labels || []).map((l) => (typeof l === 'string' ? l : l.name || '')).filter(Boolean);
 // A ticket is a defect lead unless it is plainly a request: security, performance, display and outage tickets are defects too.
-const DEFECT_LABEL = /bug|defect|incident|regression|crash|outage|security|vulnerab|perf|ui|ux|a11y|accessib|payment|stock|data/i;
-const REQUEST_LABEL = /enhancement|feature|request|question|doc|chore|idea|proposal/i;
-const isBugIssue = (i) => {
+const isBugIssue = (i, kw) => {
   const labels = labelNames(i.labels);
-  if (labels.some((l) => DEFECT_LABEL.test(l))) return true;
-  if (labels.some((l) => REQUEST_LABEL.test(l))) return false;
-  return /\b(bug|crash(es|ed)?|broken|error|fails?|failed|wrong|regression|charged|lost|missing|slow|down|can't|cannot|doesn't|won't|again)\b/i.test(`${i.title || ''} ${i.body || ''}`);
+  if (labels.some((l) => kw.defectLabel.test(l))) return true;
+  if (labels.some((l) => kw.requestLabel.test(l))) return false;
+  return kw.defectWords.test(`${i.title || ''} ${i.body || ''}`);
 };
+
+// Warn about the keywords when more than half of at least 10 fix commits match no problem class.
+export const MISS_MIN_FIXES = 10;
+export const MISS_SHARE = 0.5;
 
 // Hotspots count code, not documentation or reports, unless allFiles is set.
 export const CODE_FILE = /\.(m?[jt]sx?|cjs|py|rb|go|java|kt|cs|php|rs|swift|scala|sql|vue|svelte|css|scss|html?|sh|ya?ml|toml|tf|prisma|graphql|gql|rules)$|(^|\/)(Dockerfile|Procfile|Makefile)$/i;
 
-export function analyse(commits, issues = [], { allFiles = false } = {}) {
-  const fixes = commits.filter((c) => FIX.test(c.subject) || FIX.test(c.body.split('\n')[0] || ''));
-  const reverts = commits.filter((c) => REVERT.test(c.subject) || REVERT.test(c.body));
+export function analyse(commits, issues = [], { allFiles = false, languages } = {}) {
+  const kw = languages ? keywordSet(languages) : ALL;
+  const fixes = commits.filter((c) => kw.fix.test(c.subject) || kw.fix.test(c.body.split('\n')[0] || ''));
+  const reverts = commits.filter((c) => kw.revert.test(c.subject) || kw.revert.test(c.body));
   const aiAssisted = commits.filter((c) => AI_TRAILER.test(c.body));
-  const bugIssues = issues.filter(isBugIssue);
+  const bugIssues = issues.filter((i) => isBugIssue(i, kw));
 
-  const classes = new Map([...CLASSES.map((c) => [c.key, c.name]), ['other', 'Other']].map(([k, n]) => [k, { key: k, name: n, commits: [], issues: [] }]));
-  for (const c of fixes) for (const k of classify(`${c.subject}\n${c.body}`)) classes.get(k).commits.push(c);
-  for (const i of bugIssues) for (const k of classify(`${i.title}\n${i.body || ''}\n${labelNames(i.labels).join(' ')}`)) classes.get(k).issues.push(i);
+  const classes = new Map([...kw.classes.map((c) => [c.key, c.name]), ['other', 'Other']].map(([k, n]) => [k, { key: k, name: n, commits: [], issues: [] }]));
+  for (const c of fixes) for (const k of classify(`${c.subject}\n${c.body}`, kw.classes)) classes.get(k).commits.push(c);
+  for (const i of bugIssues) for (const k of classify(`${i.title}\n${i.body || ''}\n${labelNames(i.labels).join(' ')}`, kw.classes)) classes.get(k).issues.push(i);
+  const unclassified = classes.get('other').commits.length;
+  // When most fix commits match no class, the keywords probably don't fit how this team writes its messages.
+  const keywordsMiss = fixes.length >= MISS_MIN_FIXES && unclassified / fixes.length > MISS_SHARE;
 
   const fileFixes = new Map();
   for (const c of fixes) for (const f of c.files) {
@@ -101,7 +144,9 @@ export function analyse(commits, issues = [], { allFiles = false } = {}) {
 
   return {
     thin,
-    totals: { commits: commits.length, fixes: fixes.length, reverts: reverts.length, aiAssisted: aiAssisted.length, issues: issues.length, bugIssues: bugIssues.length, bundledFixes: bundled.length },
+    languages: kw.languages,
+    keywordsMiss,
+    totals: { commits: commits.length, fixes: fixes.length, unclassifiedFixes: unclassified, reverts: reverts.length, aiAssisted: aiAssisted.length, issues: issues.length, bugIssues: bugIssues.length, bundledFixes: bundled.length },
     bundled,
     first: commits.length ? commits[commits.length - 1].date : null,
     last: commits.length ? commits[0].date : null,
@@ -121,18 +166,20 @@ export function toMarkdown(result, { repo, since, path }) {
   const lines = [
     '# Defect history',
     '',
-    `Repository \`${repo}\`${path ? `, path \`${path}\`` : ''}${since ? `, since ${since}` : ''}. Commits from ${result.first || '—'} to ${result.last || '—'}.`,
+    `Repository \`${repo}\`${path ? `, path \`${path}\`` : ''}${since ? `, since ${since}` : ''}. Commits from ${result.first || '—'} to ${result.last || '—'}. Keywords: ${(result.languages || []).map((l) => l.name).join(', ') || '—'}.`,
     '',
     '| Measure | Value |',
     '|---|---|',
     `| Commits (merges excluded) | ${t.commits} |`,
     `| Fix commits | ${t.fixes} (${pct(t.fixes, t.commits)}) |`,
+    `| Fix commits that match no problem class | ${t.unclassifiedFixes ?? 0} (${pct(t.unclassifiedFixes ?? 0, t.fixes)}) |`,
     `| Reverts | ${t.reverts} |`,
     `| Commits with an AI co-author or "generated with" trailer | ${t.aiAssisted} (${pct(t.aiAssisted, t.commits)}) |`,
     `| Issues read / bug-like | ${t.issues} / ${t.bugIssues} |`,
     `| Fix commits touching more than 10 files | ${t.bundledFixes} |`,
     '',
     ...(result.thin ? [`**Too little history to learn from:** ${t.commits} commit(s), ${t.fixes} fix commit(s) and ${t.bugIssues} bug-like issue(s). Say so in Quality history rather than reading meaning into it, and use what else exists: earlier review reports, incident notes, support tickets, the issue tracker. With none, the recurring problems are judged from this review's own findings.`, ''] : []),
+    ...(result.keywordsMiss ? [`**The keywords probably don't fit this repository.** ${pct(t.unclassifiedFixes, t.fixes)} of the fix commits match no problem class, so the classes below show only part of the history. Read a sample of the unmatched commits under "Other". If they are written in a language without a keyword file, add one to \`history-keywords/\` (copy \`en.json\`) and run the scan again, or group the commits by hand.`, ''] : []),
     '**These are leads, not conclusions.** Classes come from keywords in commit messages and issue titles. Before naming a root cause, read the changes behind each recurring class.',
     ...(t.bundledFixes ? ['', `**${t.bundledFixes} fix commit(s) bundle many changes**, so their keywords land in several classes at once. Use review reports or issues as the defect record for those, and prefer one fix per commit, with its test.`] : []),
     '',
@@ -170,17 +217,25 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const opt = (n) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : undefined; };
   const [repo, out] = args.filter((a, i) => !a.startsWith('--') && !(i > 0 && args[i - 1].startsWith('--')));
   if (!repo || !out) {
-    console.error('Usage: history-scan.mjs <repo-dir> <out-dir> [--since YYYY-MM-DD] [--path sub/dir] [--issues issues.json]');
+    console.error('Usage: history-scan.mjs <repo-dir> <out-dir> [--since YYYY-MM-DD] [--path sub/dir] [--issues issues.json] [--all-files] [--lang en,zh-CN]');
     process.exit(2);
   }
   const since = opt('--since');
   const path = opt('--path');
   const issues = opt('--issues') ? JSON.parse(readFileSync(opt('--issues'), 'utf8')) : [];
-  const result = analyse(readCommits(repo, { since, path }), issues, { allFiles: args.includes('--all-files') });
+  const languages = opt('--lang') ? opt('--lang').split(',').map((l) => l.trim()).filter(Boolean) : undefined;
+  let result;
+  try {
+    result = analyse(readCommits(repo, { since, path }), issues, { allFiles: args.includes('--all-files'), languages });
+  } catch (e) {
+    console.error(e.message);
+    process.exit(2);
+  }
   mkdirSync(out, { recursive: true });
   writeFileSync(join(out, 'history.json'), JSON.stringify(result, null, 2) + '\n');
   writeFileSync(join(out, 'history.md'), toMarkdown(result, { repo, since, path }));
   const t = result.totals;
   console.log(`${t.commits} commits, ${t.fixes} fixes, ${t.reverts} reverts, ${t.bugIssues} bug-like issues; ${result.classes.filter((c) => c.recurring).length} recurring classes. Wrote ${join(out, 'history.md')}`);
   if (result.thin) console.log('Too little history to learn from: say so in Quality history and use review reports, incidents and issues instead.');
+  if (result.keywordsMiss) console.log(`Most fix commits (${t.unclassifiedFixes} of ${t.fixes}) match no problem class: the keywords probably don't fit this repository. See history.md.`);
 }

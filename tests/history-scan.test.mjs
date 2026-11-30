@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { classify, readCommits, analyse, toMarkdown, FIX } from '../.claude/skills/launch-review/scripts/history-scan.mjs';
+import { classify, readCommits, analyse, toMarkdown, FIX, CLASS_NAMES, LANGUAGES, keywordSet } from '../.claude/skills/launch-review/scripts/history-scan.mjs';
 
 test('classify: keywords map to problem classes', () => {
   assert.deepEqual(classify('Fix crash on malformed JSON body'), ['input']);
@@ -84,4 +84,81 @@ test('readCommits and analyse on a small repository', () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+const zh = JSON.parse(readFileSync(new URL('./fixtures/history/zh-CN-commits.json', import.meta.url), 'utf8')).commits;
+
+test('keyword files: every language covers every class, and every non-English term says what it means', () => {
+  assert.ok(LANGUAGES.some((l) => l.language === 'en') && LANGUAGES.some((l) => l.language === 'zh-CN'));
+  for (const l of LANGUAGES) {
+    assert.ok(l.name, `${l.language}: name`);
+    for (const { key } of CLASS_NAMES) assert.ok(Object.keys(l.classes[key] || {}).length, `${l.language}: terms for ${key}`);
+    for (const key of Object.keys(l.classes)) assert.ok(CLASS_NAMES.some((c) => c.key === key), `${l.language}: unknown class ${key}`);
+    if (l.language !== 'en') {
+      for (const list of [l.fix, l.revert, l.defectWords, l.defectLabels, l.requestLabels, ...Object.values(l.classes)]) {
+        assert.ok(!Array.isArray(list), `${l.language}: terms are given with their meaning in English`);
+        for (const [term, meaning] of Object.entries(list || {})) assert.ok(meaning.trim(), `${l.language}: "${term}" has no meaning`);
+      }
+    }
+  }
+  assert.throws(() => keywordSet(['xx']), /No keyword file for xx/);
+});
+
+test('Chinese commit messages are found and classified (#7)', () => {
+  for (const c of zh) {
+    const isFix = FIX.test(c.subject);
+    assert.equal(isFix, c.classes !== null, `fix or not: ${c.subject} (${c.means})`);
+    if (c.classes) assert.deepEqual(classify(c.subject), c.classes, `classes: ${c.subject} (${c.means})`);
+  }
+  // English-only keywords miss them: what the issue reported.
+  const en = keywordSet(['en']);
+  assert.ok(!en.fix.test('修复：迁移脚本在生产库启动失败'));
+  assert.deepEqual(classify('fix(order): 并发下单导致库存超卖', en.classes), ['other']);
+});
+
+test('a Chinese-language repository end to end, and the warning when keywords miss', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'history-scan-zh-'));
+  try {
+    const git = (...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' });
+    git('init', '-q');
+    git('config', 'user.email', 'test@example.com');
+    git('config', 'user.name', 'Test');
+    zh.forEach((c, n) => {
+      writeFileSync(join(dir, 'app.js'), String(n));
+      git('add', 'app.js');
+      git('commit', '-q', '-m', c.subject);
+    });
+    const commits = readCommits(dir);
+    const expectedFixes = zh.filter((c) => c.classes).length;
+
+    const all = analyse(commits, []);
+    assert.equal(all.totals.fixes, expectedFixes);
+    assert.equal(all.totals.unclassifiedFixes, 0);
+    assert.equal(all.keywordsMiss, false);
+    assert.ok(all.classes.find((c) => c.key === 'concurrency').recurring, 'two concurrency fixes');
+    assert.match(toMarkdown(all, { repo: dir }), /Keywords: .*Chinese/);
+    assert.doesNotMatch(toMarkdown(all, { repo: dir }), /keywords probably don't fit/);
+
+    // A team that writes "fix: <Chinese>" read with English keywords only: fixes found, almost none classified.
+    const prefixed = commits.filter((c) => FIX.test(c.subject)).map((c) => ({ ...c, subject: c.subject.startsWith('fix') ? c.subject : `fix: ${c.subject}` }));
+    const en = analyse(prefixed, [], { languages: ['en'] });
+    assert.equal(en.totals.fixes, expectedFixes);
+    assert.ok(en.totals.unclassifiedFixes / en.totals.fixes > 0.5);
+    assert.equal(en.keywordsMiss, true);
+    assert.match(toMarkdown(en, { repo: dir }), /keywords probably don't fit this repository/);
+
+    // Too few fix commits to judge: no warning.
+    assert.equal(analyse(prefixed.slice(0, 5), [], { languages: ['en'] }).keywordsMiss, false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('unlabelled Chinese tickets are read as defects, requests are not', () => {
+  const r = analyse([], [
+    { number: 1, title: '支付后页面报错，订单丢失', labels: [], state: 'OPEN' },
+    { number: 2, title: '希望增加礼品包装', labels: [{ name: '需求' }], state: 'OPEN' },
+    { number: 3, title: '同一个人买了三双', labels: [{ name: '缺陷' }], state: 'OPEN' },
+  ]);
+  assert.equal(r.totals.bugIssues, 2);
 });
