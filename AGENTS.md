@@ -9,7 +9,7 @@ This repository holds Claude Code skills that check whether an app built with AI
 
 ## Rules that must never be broken
 - `demo/flash-sale/naive/` is vulnerable on purpose. Don't fix it, and don't add comments that give its problems away. A new planted problem goes in `demo/flash-sale/ANSWER_KEY.md`.
-- `demo/flash-sale/sample-reports/` holds what the skills produced at the time. Don't edit those files; correct them in `SCORECARD.md`.
+- `demo/flash-sale/sample-reports/` holds what the skills produced at the time. Don't edit those files; correct them in `SCORECARD.md`. The one exception is a file or folder name too long to clone on Windows: shorten it, update the links to it and nothing else, and note the renaming in `SCORECARD.md` (done once, for #15).
 - `.claude/skills/launch-review/standard/criteria.json` is the source of the criteria. After changing it, regenerate the list with `node .claude/skills/launch-review/scripts/review-pack.mjs criteria .claude/skills/launch-review/standard/criteria.md`.
 - Never type a count by hand ("99 criteria", "95 apply"). A test compares the counts in the documents with the catalogue; take numbers from `review-pack.mjs status` or a gate.
 - The worked example must stay a complete review. After changing the pack format, the checker or the example, run `node .claude/skills/launch-review/scripts/review-pack.mjs gate review demo/flash-sale/review/review-pack.json` and re-render `demo/flash-sale/review/index.html` with `render`.

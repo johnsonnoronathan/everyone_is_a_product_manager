@@ -130,10 +130,13 @@ export function checklistPoints(pack, catalogue) {
   return { areas, yes: areas.reduce((n, a) => n + a.yes, 0), total: areas.reduce((n, a) => n + a.total, 0) };
 }
 
+// A failing row is as serious as its open finding when that is more serious: a Critical finding linked to a row the answers make
+// Medium still forces NO-GO.
 function severityOf(row, findings) {
-  if (row.severity) return row.severity;
   const f = row.finding && findings.find((x) => x.id === row.finding);
-  return f ? f.severity : undefined;
+  const sev = row.severity || f?.severity;
+  const open = f && !/^fixed/i.test(f.status || '') ? f.severity : undefined;
+  return SEVERITIES.includes(open) && SEVERITIES.includes(sev) && SEVERITIES.indexOf(open) < SEVERITIES.indexOf(sev) ? open : sev;
 }
 
 // The most favourable verdict the worksheet allows (rules in severity.md and review-standard.md).
@@ -664,9 +667,10 @@ const hiddenChip = (r) => `<span class="chip ${r === 'none-found' ? 'r-meets' : 
 const skillLink = (t) => (/^https?:/.test(t.link) ? `<a href="${esc(t.link)}">${esc(t.name)}</a>` : `<code>${esc(t.name)}</code>`);
 
 export function renderPage(pack, { baseDir = '.', fragment = false, catalogue = loadCatalogue() } = {}) {
-  pack = resolvePack(pack, catalogue);
   const stage = pack.stage || 'submission';
+  // Check the pack as written: resolving it first would overwrite a result or severity that contradicts the answers.
   const problems = validatePack(pack, catalogue, { stage });
+  pack = resolvePack(pack, catalogue);
   const errors = problems.filter((x) => x.level === 'error');
   const p = pack.project || {};
   const v = pack.verdict || {};

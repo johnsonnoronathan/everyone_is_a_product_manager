@@ -87,6 +87,32 @@ test('verdict ceiling follows the severity rules', () => {
   assert.equal(verdictCeiling(pack, catalogue).ceiling, 'NO-GO', 'tier 3 never accepts a High');
 });
 
+test('a failing row takes the severity of a more serious open finding linked to it', () => {
+  const finding = { id: 'HAR-01', severity: 'Critical', status: 'Open', title: 't', fix: 'f', who: 'Developer', doneWhen: 'd' };
+  const pack = reviewedPack([], { tier: 2, findings: [finding] });
+  pack.worksheet = allMeet(pack);
+  const row = pack.worksheet.find((r) => r.id === 'H-06');
+  const q = catalogue.criteria.find((c) => c.id === 'H-06').checks[0];
+  assert.notEqual(q.ifNo, 'Critical', 'the answers alone make the row less than Critical');
+  row.answers[q.id] = 'no';
+  delete row.grade;
+  row.finding = 'HAR-01';
+  assert.equal(verdictCeiling(pack, catalogue).ceiling, 'NO-GO', 'the linked open Critical still forces NO-GO');
+  finding.status = 'Fixed: verified on 2026-11-30';
+  assert.notEqual(verdictCeiling(pack, catalogue).ceiling, 'NO-GO', 'a fixed finding no longer raises the row');
+});
+
+test('the page shows errors in the pack as written, before the answers fill in result and severity', () => {
+  const pack = JSON.parse(readFileSync('demo/flash-sale/review/review-pack.json', 'utf8'));
+  const row = pack.worksheet.find((r) => r.answers && Object.values(r.answers).includes('no'));
+  row.result = 'meets';
+  const cli = validatePack(pack, catalogue, { stage: 'review' }).filter((e) => e.level === 'error' && e.where.includes(row.id));
+  assert.ok(cli.length, 'the checker refuses a result that contradicts the answers');
+  const html = renderPage(pack, { baseDir: 'demo/flash-sale/review', catalogue });
+  assert.match(html, /This review is incomplete/);
+  for (const e of cli) assert.ok(html.includes(`<code>${e.where}</code>`), `the page lists the error at ${e.where}`);
+});
+
 test('an open serious finding limits the verdict even without a failing worksheet row', () => {
   const finding = { id: 'SEC-01', severity: 'Critical', status: 'Open', title: 't', fix: 'f', who: 'Developer', doneWhen: 'd' };
   const pack = reviewedPack([], { tier: 3, findings: [finding] });
