@@ -744,6 +744,11 @@ test('self-check: answers to questions about the review itself are ignored with 
   assert.ok(!problems.some((e) => e.level === 'error'));
   assert.ok(problems.some((e) => e.level === 'warning' && /U-04 is about the review's own work/.test(e.message)));
   assert.equal(selfCheckLayout(pack, catalogue).rows.some((r) => r.id === 'U-04'), false, '--init lays it out again without them');
+  // ...and they don't count in the agreement with the review either.
+  const lone = withSelfCheck();
+  assert.equal(selfCheckAgreement(lone, catalogue).both, 0);
+  lone.selfCheck.rows.push({ id: 'U-04', answers: { 'U-04.1': 'yes' } });
+  assert.equal(selfCheckAgreement(lone, catalogue).both, 0, 'an ignored answer is not compared');
 });
 
 test('submission gate: a journey left as the template made it is not counted as shown', () => {

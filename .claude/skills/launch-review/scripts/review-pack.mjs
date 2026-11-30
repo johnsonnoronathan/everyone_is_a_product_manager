@@ -938,7 +938,9 @@ function selfCheckCard(pack, catalogue) {
 export function selfCheckAgreement(pack, catalogue) {
   const r = selfCheckResult(pack, catalogue);
   if (!r) return null;
-  const cmp = comparePacks(selfCheckPack(pack), pack, catalogue);
+  // Only the questions an author answers count: answers to the review's own questions are ignored by the self-check.
+  const only = new Set(selfCheckCatalogue(pack, catalogue).criteria.flatMap((c) => c.checks.map((q) => q.id)));
+  const cmp = comparePacks(selfCheckPack(pack), pack, catalogue, { only });
   return { ...r, reviewScore: checklistPoints(pack, catalogue).score, same: cmp.questions.same, both: cmp.questions.both };
 }
 const agreementText = (a) => `The author's self-check (${a.answeredOn || 'undated'}) scored ${a.score ?? '—'} out of 100; this review scores ${a.reviewScore ?? '—'}. ${a.both ? `They gave the same answer on ${a.same} of the ${a.both} questions both answered.` : 'The self-check answered none of the questions the review answered.'}`;
@@ -1890,7 +1892,7 @@ export function reportMarkdown(pack, catalogue) {
 // Two inspections of the same version should agree. This counts where they do, question by question.
 // Two reviews made against different versions of the standard are compared on what both versions share; the rest is
 // listed, and so are questions reworded between the two versions.
-export function comparePacks(a, b, catalogue) {
+export function comparePacks(a, b, catalogue, { only } = {}) {
   const ca = catalogueFor(a, catalogue), cb = catalogueFor(b, catalogue);
   const ra = resolvePack(a, ca), rb = resolvePack(b, cb);
   const rowsA = new Map(ra.worksheet.map((r) => [r.id, r])), rowsB = new Map(rb.worksheet.map((r) => [r.id, r]));
@@ -1904,7 +1906,7 @@ export function comparePacks(a, b, catalogue) {
     const x = rowsA.get(c.id), y = rowsB.get(c.id);
     if (!x || !y || !inB.has(c.id)) continue;
     if (x.result && y.result) { cBoth++; if (x.result === y.result) cSame++; }
-    for (const q of (c.checks || []).filter((q) => inB.has(q.id))) {
+    for (const q of (c.checks || []).filter((q) => inB.has(q.id) && (!only || only.has(q.id)))) {
       const ax = x.answers?.[q.id], ay = y.answers?.[q.id];
       if (!ANSWER_VALUES.includes(ax) || !ANSWER_VALUES.includes(ay)) continue;
       qBoth++;
