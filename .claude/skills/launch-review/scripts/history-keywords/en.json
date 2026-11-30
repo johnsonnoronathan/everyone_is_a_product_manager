@@ -1,0 +1,22 @@
+{
+  "language": "en",
+  "name": "English",
+  "wordBoundaries": true,
+  "notes": "Each term is a regular-expression fragment, matched as a whole word, ignoring case. 'page' and 'button' are left out of 'ui' on purpose: they appear in almost every ticket and would pull everything in there.",
+  "fix": ["fix(e[sd])?", "bug(fix)?", "hotfix", "patch(ed)?", "regression", "broken", "crash(e[sd])?", "repair(ed)?", "resolve[sd]?", "incident", "workaround", "revert(s|ed)?"],
+  "revert": ["^revert"],
+  "defectWords": ["bug", "crash(es|ed)?", "broken", "error", "fails?", "failed", "wrong", "regression", "charged", "lost", "missing", "slow", "down", "can't", "cannot", "doesn't", "won't", "again"],
+  "defectLabels": ["bug", "defect", "incident", "regression", "crash", "outage", "security", "vulnerab", "perf", "ui", "ux", "a11y", "accessib", "payment", "stock", "data"],
+  "requestLabels": ["enhancement", "feature", "request", "question", "doc", "chore", "idea", "proposal"],
+  "classes": {
+    "input": ["crash\\w*", "malformed", "invalid", "validat\\w*", "pars(e|es|ed|ing|er)", "null", "undefined", "nan", "exception", "unhandled", "500", "bad request", "sanitis\\w*", "sanitiz\\w*", "encoding", "escap\\w*"],
+    "concurrency": ["race", "concurren\\w*", "double", "duplicat\\w*", "idempoten\\w*", "oversell\\w*", "oversold", "sold more", "more than (we had|in stock)", "deadlock", "lock(s|ing)?", "atomic\\w*", "twice", "in parallel", "simultaneous"],
+    "external": ["time-?outs?", "timed out", "hang(s|ing)?", "slow (payment|provider|api|response)", "provider", "webhooks?", "third[- ]party", "upstream", "retr(y|ies|ied)", "backoff", "network", "unreachable", "charged but", "spins?", "spinning"],
+    "access": ["auth\\w*", "permission\\w*", "access control", "unauthori[sz]ed", "forbidden", "role", "idor", "secret\\w*", "tokens?", "password\\w*", "csrf", "xss", "injection", "cors", "session\\w*", "login", "sign[- ]?in", "security", "vulnerab\\w*", "cve-\\d+"],
+    "config": ["config\\w*", "env(ironment)?( var(iable)?s?)?", "settings?", "feature flags?", "start-?up", "restart\\w*", "boot", "deploy\\w*", "migrations?", "schema", "rollback", "roll back", "production mode", "\\.env"],
+    "data": ["wrong", "incorrect", "totals?", "prices?", "amounts?", "round(ing)?", "currenc\\w*", "time ?zones?", "dates?", "stock", "inventory", "balances?", "calculat\\w*", "mismatch\\w*", "inconsisten\\w*", "off[- ]by[- ]one", "precision"],
+    "performance": ["perf\\w*", "slow(ness)?", "memory", "leaks?", "n\\+1", "cach\\w*", "latency", "cpu", "throughput", "pool", "overload\\w*", "scal(e|ing)"],
+    "ui": ["ui", "ux", "css", "layout", "display\\w*", "render\\w*", "mobile", "phone", "style\\w*", "modal", "dark mode", "responsive", "accessib\\w*", "a11y", "visible", "invisible", "hidden", "overlap\\w*", "disappear\\w*", "go(es)? away", "still show\\w*", "misaligned", "cut off", "font"],
+    "tests": ["flak(y|iness)", "tests?", "ci", "lint\\w*", "build", "type ?check\\w*", "types?", "compile\\w*", "tooling"]
+  }
+}

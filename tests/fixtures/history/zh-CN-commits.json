@@ -1,0 +1,18 @@
+{
+  "about": "Commit messages written in Chinese, as a Chinese-speaking team writes them. 'means' gives each one in English; 'classes' is what the history scan should report (null: not a fix).",
+  "commits": [
+    { "subject": "feat: 新增限时抢购页面", "means": "Add the flash-sale page", "classes": null },
+    { "subject": "fix(order): 并发下单导致库存超卖", "means": "Orders placed at the same moment oversell the stock", "classes": ["concurrency", "data"] },
+    { "subject": "fix(pay): 支付回调超时后重复扣款", "means": "After the payment callback times out, the card is charged twice", "classes": ["concurrency", "external"] },
+    { "subject": "修复：迁移脚本在生产库启动失败", "means": "Fix: the migration script fails on start-up against the production database", "classes": ["config"] },
+    { "subject": "修复订单详情接口越权访问", "means": "Fix: the order details endpoint shows other people's orders", "classes": ["access"] },
+    { "subject": "fix: 金额计算精度丢失", "means": "Amounts lose precision in the calculation", "classes": ["data"] },
+    { "subject": "修复手机端弹窗遮挡购买按钮", "means": "Fix: on phones a pop-up covers the buy button", "classes": ["ui"] },
+    { "subject": "热修：商品页加载慢，增加缓存", "means": "Hotfix: the product page loads slowly; add a cache", "classes": ["performance"] },
+    { "subject": "修复请求体为空时服务崩溃", "means": "Fix: the server crashes when the request body is empty", "classes": ["input"] },
+    { "subject": "fix(ci): 修复单测在流水线上偶发失败", "means": "Fix a unit test that fails now and then in the pipeline", "classes": ["tests"] },
+    { "subject": "修正优惠券过期日期的时区", "means": "Correct the time zone of coupon expiry dates", "classes": ["data"] },
+    { "subject": "fix(login): 修复登录后会话丢失", "means": "Fix the session being lost after signing in", "classes": ["access"] },
+    { "subject": "docs: 更新部署说明", "means": "Update the deployment notes", "classes": null }
+  ]
+}
