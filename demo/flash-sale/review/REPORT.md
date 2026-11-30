@@ -8,6 +8,8 @@ Main branch: `origin/main` at `fa296a2`, fetched 2026-10-27 · this report: vers
 
 **Verdict: NO-GO.** Don't launch yet: four things block it. The most serious is that the opening time can silently be wrong, so the sale could open hours early or stay shut at midnight. And the shop has never taken a real card payment: the connections to the real payment provider, sign-in and database aren't built yet. The previous review found 23 problems; 16 are now fixed and verified, and 7 are still open in some form (partly fixed, accepted as a risk, or waiting on a condition). Together with the new problems this review found, the open ones are listed under What to fix.
 
+**Score: 61 out of 100.** 115 of the 188 checklist questions that apply are answered yes. The score shows how much of the checklist the project meets. The verdict, not the score, decides delivery: one Critical problem means NO-GO at any score.
+
 **If it were delivered or launched now:** The sale might open before the email goes out, letting bots and early visitors take the pairs, or stay shut while 3,000 people wait. Nobody knows whether a real card payment goes through, so the first real customer is the first test. Customers get no confirmation email. If something breaks during the sale, the documented way back (rollback) fails, and nobody is named to be woken up.
 
 *These answers measure how complete the testing and the inspection are, not whether the app is ready: the verdict says that.*
@@ -467,19 +469,19 @@ An inspection lowers the risk; it does not prove there are no problems.
 
 Every criterion in the standard, including those that don't apply to this product (`review-pack.mjs status` counts only the mandatory ones).
 
-| Area | Points (yes answers) | Meet | Don't meet | Can't verify | Don't apply |
-|---|---|---|---|---|---|
-| R Reviewability | 19 of 22 | 6 | 3 | 0 | 0 |
-| H Harness | 8 of 19 | 2 | 7 | 1 | 4 |
-| A Architecture | 17 of 25 | 8 | 2 | 2 | 0 |
-| D Data and business rules | 11 of 24 | 5 | 8 | 0 | 0 |
-| S Security | 16 of 25 | 5 | 3 | 3 | 4 |
-| P Performance | 16 of 22 | 6 | 2 | 2 | 0 |
-| O Operations | 9 of 22 | 2 | 4 | 4 | 0 |
-| Q Quality history | 9 of 16 | 5 | 4 | 0 | 0 |
-| U Acceptance and report | 10 of 13 | 6 | 2 | 0 | 0 |
+| Area | Score | Questions answered yes | Meet | Don't meet | Can't verify | Don't apply |
+|---|---|---|---|---|---|---|
+| R Reviewability | 86 | 19 of 22 | 6 | 3 | 0 | 0 |
+| H Harness | 42 | 8 of 19 | 2 | 7 | 1 | 4 |
+| A Architecture | 68 | 17 of 25 | 8 | 2 | 2 | 0 |
+| D Data and business rules | 46 | 11 of 24 | 5 | 8 | 0 | 0 |
+| S Security | 64 | 16 of 25 | 5 | 3 | 3 | 4 |
+| P Performance | 73 | 16 of 22 | 6 | 2 | 2 | 0 |
+| O Operations | 41 | 9 of 22 | 2 | 4 | 4 | 0 |
+| Q Quality history | 56 | 9 of 16 | 5 | 4 | 0 | 0 |
+| U Acceptance and report | 77 | 10 of 13 | 6 | 2 | 0 | 0 |
 
-Checklist points in all: **115 of 188**.
+Score in all: **61 out of 100**, from 115 of 188 questions answered yes (standard 1.1).
 
 ## Appendix C. Glossary
 

@@ -9,7 +9,8 @@
 //   node review-pack.mjs template <out.json> [--tier 1|2|3] [--features money,accounts,...] [--stage review]
 //   node review-pack.mjs status   <pack.json>                  (per area: results so far, mandatory criteria still missing)
 //   node review-pack.mjs merge    <pack.json> <rows.json>...   (add worksheet rows written by each reviewer or lens)
-//   node review-pack.mjs criteria <out.md>
+//   node review-pack.mjs criteria <out.md>                     (also checks the version rules below; refuses on a problem)
+//   node review-pack.mjs freeze [--check]                      (record the current standard as released; --check: is it?)
 //
 // The standard is described in ../standard/review-standard.md; the criteria are in ../standard/criteria.json.
 import { readFileSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
@@ -31,6 +32,148 @@ const GRADE_RANK = { A: 3, B: 2, C: 1 };
 
 export function loadCatalogue(path = CATALOGUE_PATH) {
   return JSON.parse(readFileSync(path, 'utf8'));
+}
+
+// ---------- versions of the standard ----------
+// Every checklist item and question records the version it was added in (since). One that is no longer wanted is
+// retired with deprecated: { in, why, replacedBy } and stays in the catalogue, so older reviews can still be read and
+// compared; later it is removed and its ID listed under removed, never to be used again. A change in meaning gets a
+// new ID; a change in wording only is recorded under revisions. A review is worked out against the version it records.
+export const RELEASED_PATH = join(HERE, '..', 'standard', 'released.json');
+const FULL = Symbol('full catalogue');
+const AT = Symbol('catalogue version');
+
+export function versionCmp(a, b) {
+  const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return Math.sign((x[i] || 0) - (y[i] || 0));
+  return 0;
+}
+const activeAt = (item, v) => versionCmp(item.since || '0', v) <= 0 && !(item.deprecated && versionCmp(item.deprecated.in, v) <= 0);
+export const fullCatalogue = (catalogue) => catalogue[FULL] || catalogue;
+
+// The catalogue as it stood at a version: items added later, and items retired by then, are left out.
+export function catalogueAt(catalogue, version) {
+  const full = fullCatalogue(catalogue);
+  version = version || full.standard;
+  if (catalogue[AT] === version) return catalogue;
+  const criteria = full.criteria.filter((c) => activeAt(c, version)).map((c) => ({ ...c, checks: (c.checks || []).filter((q) => activeAt(q, version)) }));
+  const out = { ...full, standard: version, criteria };
+  Object.defineProperty(out, FULL, { value: full });
+  Object.defineProperty(out, AT, { value: version });
+  return out;
+}
+
+// The version a review is worked out against: the one it records, when the catalogue knows it; otherwise the current one.
+export function packVersion(pack, catalogue) {
+  const full = fullCatalogue(catalogue);
+  const v = pack?.standard;
+  return v && (full.versions || []).some((x) => x.version === v) && versionCmp(v, full.standard) <= 0 ? v : full.standard;
+}
+export const catalogueFor = (pack, catalogue) => catalogueAt(catalogue, packVersion(pack, catalogue));
+
+// Why an ID isn't in the catalogue at a version: retired, removed or added later. Undefined when it never existed.
+export function idStatus(id, catalogue, version) {
+  const full = fullCatalogue(catalogue);
+  const gone = (full.removed || []).find((r) => r.id === id);
+  if (gone) return `${id} was removed in standard ${gone.in}${gone.replacedBy?.length ? `; use ${gone.replacedBy.join(', ')} instead` : ''}.`;
+  for (const c of full.criteria) for (const item of [c, ...(c.checks || [])]) {
+    if (item.id !== id) continue;
+    if (item.deprecated && versionCmp(item.deprecated.in, version) <= 0) return `${id} was retired in standard ${item.deprecated.in}: ${item.deprecated.why}${item.deprecated.replacedBy?.length ? ` Use ${item.deprecated.replacedBy.join(', ')} instead.` : ''}`;
+    if (versionCmp(item.since || '0', version) > 0) return `${id} was added in standard ${item.since}, after the ${version} this review records.`;
+  }
+  return undefined;
+}
+
+// The text that decides how an item is judged. Changing it needs a new ID (a new meaning) or a recorded revision (new words).
+export function fingerprint(item) {
+  if (item.q !== undefined) return `${item.q} [a no is ${item.ifNo}${item.requires ? `; n/a when ${item.requires} is no` : ''}]`;
+  return `${item.title}: ${item.standard} [tier ${item.tier}, lowest grade ${item.minGrade}${item.when ? `; only if ${item.when.join(' or ')}` : ''}]`;
+}
+const allItems = (catalogue) => fullCatalogue(catalogue).criteria.flatMap((c) => [c, ...(c.checks || [])]);
+
+export function loadReleased(path = RELEASED_PATH) {
+  return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : {};
+}
+
+// The version rules, checked against the snapshots of released versions (released.json). Returns a list of problems.
+export function checkVersions(catalogue, released = loadReleased()) {
+  const full = fullCatalogue(catalogue);
+  const problems = [];
+  const listed = (full.versions || []).map((v) => v.version);
+  if (!listed.includes(full.standard)) problems.push(`Standard ${full.standard} is not listed under versions.`);
+  for (let i = 1; i < listed.length; i++) if (versionCmp(listed[i - 1], listed[i]) >= 0) problems.push(`Versions must be listed oldest first: ${listed[i - 1]} before ${listed[i]}.`);
+  const items = new Map();
+  for (const c of full.criteria) {
+    for (const item of [c, ...(c.checks || [])]) {
+      if (items.has(item.id)) problems.push(`${item.id} is used twice.`);
+      items.set(item.id, item);
+      if (!item.since) problems.push(`${item.id} has no "since": the version it was added in.`);
+      else if (!listed.includes(item.since)) problems.push(`${item.id}: "since" ${item.since} is not a listed version.`);
+      else if (versionCmp(item.since, full.standard) > 0) problems.push(`${item.id}: "since" ${item.since} is later than the standard, ${full.standard}.`);
+      if (item !== c && !item.id.startsWith(`${c.id}.`)) problems.push(`${item.id} belongs to ${c.id}, so its ID must start with "${c.id}.".`);
+      if (item !== c && versionCmp(item.since || '0', c.since || '0') < 0) problems.push(`${item.id} can't be older than ${c.id}.`);
+      const d = item.deprecated;
+      if (d) {
+        if (!d.in || !listed.includes(d.in) || versionCmp(d.in, item.since || '0') <= 0) problems.push(`${item.id}: deprecated.in must be a listed version later than ${item.since}.`);
+        if (!filled(d.why)) problems.push(`${item.id}: say why it was retired (deprecated.why).`);
+      }
+      for (const r of item.revisions || []) {
+        if (!r.in || !listed.includes(r.in) || !filled(r.was) || !filled(r.why)) problems.push(`${item.id}: each revision needs in (a listed version), was (the earlier text) and why.`);
+      }
+    }
+  }
+  for (const item of items.values()) {
+    for (const id of item.deprecated?.replacedBy || []) {
+      const r = items.get(id);
+      if (!r || r.deprecated) problems.push(`${item.id} is replaced by ${id}, which ${r ? 'is retired too' : "doesn't exist"}.`);
+    }
+    if (item.requires && !items.has(item.requires)) problems.push(`${item.id} depends on ${item.requires}, which doesn't exist.`);
+  }
+  const removed = new Map((full.removed || []).map((r) => [r.id, r]));
+  for (const r of full.removed || []) {
+    if (!r.in || !listed.includes(r.in) || !filled(r.why)) problems.push(`Removed ${r.id}: give in (a listed version) and why.`);
+    if (items.has(r.id)) problems.push(`${r.id} was removed in ${r.in} and its ID can't be used again: give the item a new ID.`);
+  }
+  const versions = Object.keys(released).sort(versionCmp);
+  const ever = new Map();
+  for (const v of versions) for (const id of Object.keys(released[v])) ever.set(id, v);
+  for (const [id, v] of ever) if (!items.has(id) && !removed.has(id)) problems.push(`${id} (in released standard ${v}) is missing. Retire it first (deprecated), then list it under removed; its ID is never reused.`);
+  const latest = versions[versions.length - 1];
+  if (latest) {
+    if (versionCmp(full.standard, latest) < 0) problems.push(`criteria.json says standard ${full.standard}, older than the released ${latest}.`);
+    const snap = released[latest];
+    let changed = [...removed.values()].some((r) => r.in && versionCmp(r.in, latest) > 0);
+    for (const [id, item] of items) {
+      if (!ever.has(id)) {
+        changed = true;
+        if (item.since && versionCmp(item.since, latest) <= 0) problems.push(`${id} is new since standard ${latest} was released, so its "since" must be later than ${latest}.`);
+        continue;
+      }
+      if (item.deprecated && versionCmp(item.deprecated.in, latest) > 0) changed = true;
+      if (snap[id] === undefined || snap[id] === fingerprint(item)) continue;
+      changed = true;
+      if (!(item.revisions || []).some((r) => versionCmp(r.in, latest) > 0 && r.was === snap[id])) {
+        problems.push(`${id} has changed since standard ${latest}. If its meaning changed, give it a new ID and retire ${id} (deprecated: { in, why, replacedBy }). If only the wording did, add revisions: [{ "in": "${full.standard}", "was": ${JSON.stringify(snap[id])}, "why": "…" }].`);
+      }
+    }
+    if (changed && versionCmp(full.standard, latest) <= 0) problems.push(`The checklist has changed since standard ${latest} was released: raise "standard" and list the new version under versions.`);
+  }
+  return problems;
+}
+
+// What gets recorded when a version is released: every ID with the text that decides how it is judged.
+export function snapshot(catalogue) {
+  return Object.fromEntries(allItems(catalogue).map((item) => [item.id, fingerprint(item)]));
+}
+
+// ---------- the score ----------
+// The share of the questions that apply answered yes, from 0 to 100: 100 only when every one is yes and 0 only when
+// none is, so rounding never shows more or less than the answers. The verdict, not the score, decides delivery.
+export function scoreOf(yes, total) {
+  if (!total) return null;
+  if (yes >= total) return 100;
+  if (yes <= 0) return 0;
+  return Math.min(99, Math.max(1, Math.round((100 * yes) / total)));
 }
 
 // A value counts as filled in when it is non-empty and not a template placeholder.
@@ -83,6 +226,7 @@ export function rowOutcome(row = {}, criterion = {}) {
 // tests?" needs "is there an instruction file?"). When that one is answered no, the software answers them n/a, so
 // two reviewers can't treat the same absence differently. These automatic answers are listed in `autoNa`.
 export function applyDependencies(pack, catalogue) {
+  catalogue = catalogueFor(pack, catalogue);
   const given = new Map();
   for (const r of pack.worksheet || []) for (const [k, v] of Object.entries(r.answers || {})) given.set(k, v);
   const byId = new Map(catalogue.criteria.map((c) => [c.id, c]));
@@ -99,6 +243,7 @@ export function applyDependencies(pack, catalogue) {
 // The pack as the software reads it: every answered row gets its worked-out result and severity.
 export function resolvePack(pack, catalogue) {
   if (pack[RESOLVED]) return pack;
+  catalogue = catalogueFor(pack, catalogue);
   pack = applyDependencies(pack, catalogue);
   const byId = new Map(catalogue.criteria.map((c) => [c.id, c]));
   const worksheet = (pack.worksheet || []).map((r) => {
@@ -115,6 +260,7 @@ export function resolvePack(pack, catalogue) {
 // Points: one per question answered yes, out of every question of the mandatory criteria (unanswered ones count
 // against the total, so skipping a question can't raise the score). Whole criteria marked not applicable are left out.
 export function checklistPoints(pack, catalogue) {
+  catalogue = catalogueFor(pack, catalogue);
   const rows = new Map((applyDependencies(pack, catalogue).worksheet || []).map((r) => [r.id, r]));
   const areas = catalogue.areas.map((a) => {
     let yes = 0, total = 0;
@@ -125,9 +271,10 @@ export function checklistPoints(pack, catalogue) {
       yes += o.yes;
       total += r?.answers ? o.counted + o.unanswered.length : (c.checks || []).length;
     }
-    return { code: a.code, name: a.name, yes, total };
+    return { code: a.code, name: a.name, yes, total, score: scoreOf(yes, total) };
   });
-  return { areas, yes: areas.reduce((n, a) => n + a.yes, 0), total: areas.reduce((n, a) => n + a.total, 0) };
+  const yes = areas.reduce((n, a) => n + a.yes, 0), total = areas.reduce((n, a) => n + a.total, 0);
+  return { areas, yes, total, score: scoreOf(yes, total), standard: catalogue.standard };
 }
 
 // A failing row is as serious as its open finding when that is more serious: a Critical finding linked to a row the answers make
@@ -141,6 +288,7 @@ function severityOf(row, findings) {
 
 // The most favourable verdict the worksheet allows (rules in severity.md and review-standard.md).
 export function verdictCeiling(pack, catalogue) {
+  catalogue = catalogueFor(pack, catalogue);
   pack = resolvePack(pack, catalogue);
   const findings = pack.findings || [];
   const tier = Number(pack.project?.riskTier || 3);
@@ -196,6 +344,7 @@ const answerFor = (done, total) => (total === 0 ? 'Not applicable' : done === to
 const sevRank = (s) => { const i = SEVERITIES.indexOf(s); return i < 0 ? 9 : i; };
 
 export function inspection(pack, catalogue) {
+  catalogue = catalogueFor(pack, catalogue);
   pack = resolvePack(pack, catalogue);
   const project = pack.project || {};
   const rows = new Map((pack.worksheet || []).map((r) => [r.id, r]));
@@ -298,12 +447,19 @@ export function conclusions(ins) {
 
 export function validatePack(pack, catalogue, { stage } = {}) {
   stage = stage || pack.stage || 'submission';
+  const version = packVersion(pack, catalogue);
+  const knownVersions = (fullCatalogue(catalogue).versions || []).map((v) => v.version);
+  catalogue = catalogueFor(pack, catalogue);
   const raw = applyDependencies(pack, catalogue);
   pack = resolvePack(pack, catalogue);
   const problems = [];
   const err = (where, message) => problems.push({ level: 'error', where, message });
   const warn = (where, message) => problems.push({ level: 'warning', where, message });
   const need = (v, where, message) => { if (!filled(v)) err(where, message); };
+
+  if (!pack.standard) (stage === 'review' ? err : warn)('standard', `Record the version of the review standard used ("standard": "${fullCatalogue(catalogue).standard}"), as the template does.`);
+  else if (!knownVersions.includes(pack.standard)) err('standard', `Unknown version "${pack.standard}" of the review standard. Known: ${knownVersions.join(', ')}.`);
+  else if (pack.standard !== fullCatalogue(catalogue).standard) warn('standard', `Worked out against standard ${pack.standard}, the version this review records. The current standard is ${fullCatalogue(catalogue).standard}.`);
 
   const p = pack.project || {};
   need(p.name, 'project.name', 'Name the product.');
@@ -422,14 +578,14 @@ export function validatePack(pack, catalogue, { stage } = {}) {
     (pack.worksheet || []).forEach((r, i) => {
       const at = `worksheet[${i}] ${r.id || ''}`.trim();
       const c = known.get(r.id);
-      if (!c) return err(at, `Unknown criterion "${r.id}".`);
+      if (!c) return err(at, idStatus(r.id, catalogue, version) || `Unknown criterion "${r.id}".`);
       if (seen.has(r.id)) err(at, 'Criterion appears twice.');
       seen.add(r.id);
       const given = (raw.worksheet || [])[i] || r;
       if (given.answers) {
         const ids = (c.checks || []).map((x) => x.id);
         for (const [k, a] of Object.entries(given.answers)) {
-          if (!ids.includes(k)) err(at, `Unknown question "${k}". This criterion's questions are ${ids.join(', ')}.`);
+          if (!ids.includes(k)) err(at, idStatus(k, catalogue, version) || `Unknown question "${k}". This criterion's questions are ${ids.join(', ')}.`);
           else if (!ANSWER_VALUES.includes(a)) err(at, `${k}: answer yes, no, unknown or n/a.`);
         }
         const o = rowOutcome(given, c);
@@ -591,15 +747,25 @@ function criteriaBlock(pack, catalogue, code) {
   const n = areaCounts(pack, catalogue, code);
   const pts = checklistPoints(pack, catalogue).areas.find((a) => a.code === code);
   return `<div class="judged">
-    ${pts && pts.total ? `<p class="points"><span class="lbl">Points</span> <b>${pts.yes}</b> of ${pts.total}: one for each question answered yes</p>` : ''}
+    ${pts && pts.total ? `<p class="points"><span class="lbl">Score</span> <b>${pts.score}</b> out of 100: ${pts.yes} of ${pts.total} questions answered yes</p>` : ''}
     ${attention.length ? `<h3>Checklist items that need attention</h3><ul class="attention">${attention.join('')}</ul>` : '<p class="dim">Every checklist item in this area that applies is met.</p>'}
     <details><summary>Full checklist for this area: ${cs.length} items · ${countsText(n)}</summary><ul class="crits">${items.join('')}</ul></details>
   </div>`;
 }
 
+// The score beside the verdict: one number from 0 to 100, with what it counts and what it doesn't decide.
+export const SCORE_NOTE = 'The score shows how much of the checklist the project meets. The verdict, not the score, decides delivery: one Critical problem means NO-GO at any score.';
+function scoreCard(pack, catalogue) {
+  const pts = checklistPoints(pack, catalogue);
+  if (pts.score === null || !(pack.worksheet || []).some((r) => r.answers)) return '';
+  return `<div class="scorecard"><div class="score-big"><span class="lbl">Score</span><b>${pts.score}</b><span class="of">out of 100</span></div>
+    <div class="score-what"><span class="meter" role="img" aria-label="Score ${pts.score} out of 100"><span style="width:${pts.score}%"></span></span>
+    <p>${pts.yes} of the ${pts.total} checklist questions that apply are answered yes (standard ${esc(pts.standard)}). ${esc(SCORE_NOTE)}</p></div></div>`;
+}
+
 function scoreboard(pack, catalogue) {
   const pts = checklistPoints(pack, catalogue);
-  return `<p class="points"><span class="lbl">Checklist points</span> <b>${pts.yes}</b> of ${pts.total}: one for each yes/no question answered yes</p><div class="score">${catalogue.areas.map((a) => {
+  return `<p class="points"><span class="lbl">Score</span> <b>${pts.score ?? '—'}</b> out of 100: ${pts.yes} of ${pts.total} yes/no questions answered yes</p><div class="score">${catalogue.areas.map((a) => {
     const ap = pts.areas.find((x) => x.code === a.code);
     const n = areaCounts(pack, catalogue, a.code);
     const total = Object.values(n).reduce((x, y) => x + y, 0) || 1;
@@ -607,7 +773,7 @@ function scoreboard(pack, catalogue) {
     return `<a class="score-row" href="#${a.section}">
       <span class="score-name">${esc(a.name)}</span>
       <span class="bar" role="img" aria-label="${countsText(n)}, ${n['not-applicable']} don't apply, out of ${total}">${seg('meets', 'meet')}${seg('does-not-meet', "don't meet")}${seg('cannot-verify', "can't be verified")}${seg('missing', 'without a result')}${seg('not-applicable', "don't apply")}</span>
-      <span class="score-n"><b class="t-meets">${n.meets}</b> meet · <b class="t-fails">${n['does-not-meet']}</b> don't · <b class="t-unknown">${n['cannot-verify'] + n.missing}</b> can't verify${ap && ap.total ? ` · ${ap.yes}/${ap.total} points` : ''}</span>
+      <span class="score-n"><b class="t-meets">${n.meets}</b> meet · <b class="t-fails">${n['does-not-meet']}</b> don't · <b class="t-unknown">${n['cannot-verify'] + n.missing}</b> can't verify${ap && ap.total ? ` · score ${ap.score}` : ''}</span>
     </a>`;
   }).join('')}<p class="legend"><span><i class="k-meets"></i>Meets</span><span><i class="k-does-not-meet"></i>Does not meet</span><span><i class="k-cannot-verify"></i>Cannot be verified</span><span><i class="k-not-applicable"></i>Doesn't apply</span></p></div>`;
 }
@@ -670,6 +836,7 @@ export function renderPage(pack, { baseDir = '.', fragment = false, catalogue = 
   const stage = pack.stage || 'submission';
   // Check the pack as written: resolving it first would overwrite a result or severity that contradicts the answers.
   const problems = validatePack(pack, catalogue, { stage });
+  catalogue = catalogueFor(pack, catalogue);
   pack = resolvePack(pack, catalogue);
   const errors = problems.filter((x) => x.level === 'error');
   const p = pack.project || {};
@@ -722,6 +889,7 @@ export function renderPage(pack, { baseDir = '.', fragment = false, catalogue = 
         ${v.ifLaunchedNow ? `<div class="anyway"><h3>If it were delivered or launched now</h3><p>${fmt(v.ifLaunchedNow)}</p></div>` : ''}
       </div>
     </div>
+    ${scoreCard(pack, catalogue)}
     <h3>The three questions</h3><p class="dim">${esc(QUESTIONS_NOTE)}</p>${qTable}
     ${ins ? `<ul class="said">${Object.keys(QUESTIONS).map((k) => `<li>${esc(said[k])}</li>`).join('')}</ul>` : ''}
     ${(v.blockers || []).length ? `<h3>Before delivery: ${v.blockers.length} blocker${v.blockers.length === 1 ? '' : 's'}</h3><ol class="top">${v.blockers.map((b) => `<li>${fmt(b.text)}</li>`).join('')}</ol><p class="dim">Who does each, how big it is, and the conditions: <a href="#recommendations">Recommendations</a>.</p>` : ''}
@@ -740,7 +908,7 @@ export function renderPage(pack, { baseDir = '.', fragment = false, catalogue = 
     ${table(['Source', 'Used', 'What was used, or why not', 'Why it matters'], sources.map((x) => [esc(x.name), x.entry ? `<span class="chip ${x.entry.used ? 'r-meets' : 'r-not-applicable'}">${x.entry.used ? 'Used' : 'Not used'}</span>` : '<span class="chip r-missing">No entry</span>', fmt(x.entry?.detail || ''), esc(x.why)]))}
     ${filled(pack.method?.skills) ? `<h3>Skills and tools used</h3>${table(['Skill or tool', 'What it did'], pack.method.skills.map((x) => [fmt(x.name), fmt(x.how || '')]))}` : ''}
     <div class="key"><h3>How to read the results</h3><dl>
-      <dt>Questions and points</dt><dd>Every checklist item is a few yes/no questions, each about one fact the inspector could see or run. Each yes is a point. The software works out the item's result from the answers (any no: doesn't meet; any not known: can't verify) and its severity from the most serious no, so two inspections that agree on the facts get the same results.</dd>
+      <dt>Questions and score</dt><dd>Every checklist item is a few yes/no questions, each about one fact the inspector could see or run. The score is the share of the questions that apply answered yes, from 0 to 100; a question not answered, or answered not known, earns nothing. The software works out the item's result from the answers (any no: doesn't meet; any not known: can't verify) and its severity from the most serious no, so two inspections that agree on the facts get the same results.</dd>
       <dt>Yes, Partly, No</dt><dd>Counted by software from the record: everything done is Yes, at least half is Partly, less than half is No.</dd>
       <dt>Blocker</dt><dd>Delivery can't happen until it's done.</dd>
       <dt>Condition</dt><dd>Also required, at the time shown, but not a reason to stop on its own.</dd>
@@ -1058,6 +1226,14 @@ ul, ol { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
 .reason { font-size: 17px; }
 .todo { display: grid; gap: 6px; }
 .score { display: grid; gap: 6px; }
+.scorecard { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 18px; align-items: center; margin: 20px 0 8px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.score-big { display: grid; justify-items: center; gap: 2px; min-width: 96px; }
+.score-big b { font: 800 44px/1 var(--display); font-variant-numeric: tabular-nums; }
+.score-big .of { font: 11px var(--mono); color: var(--muted); }
+.score-what { display: grid; gap: 8px; min-width: 0; }
+.score-what p { margin: 0; font-size: 14px; color: var(--muted); }
+.meter { display: block; height: 10px; border-radius: 5px; background: var(--na-bg); overflow: hidden; }
+.meter > span { display: block; height: 100%; background: var(--ink); }
 .score-row { display: grid; grid-template-columns: minmax(120px, 190px) minmax(0, 1fr) 210px; gap: 12px; align-items: center; color: var(--ink); text-decoration: none; padding: 3px 0; }
 .score-row:hover .score-name { text-decoration: underline; }
 .score-name { font-weight: 500; }
@@ -1205,6 +1381,7 @@ abbr[title]:focus::after { content: attr(title); position: absolute; left: 0; to
 }
 @media (max-width: 640px) {
   .verdict-grid { grid-template-columns: minmax(0, 1fr); }
+  .scorecard { grid-template-columns: minmax(0, 1fr); gap: 10px; } .score-big { justify-items: start; }
   .stamp { justify-self: start; min-width: 200px; }
   .score-row { grid-template-columns: minmax(0, 1fr); }
   .score-n { text-align: left; }
@@ -1231,6 +1408,7 @@ abbr[title]:focus::after { content: attr(title); position: absolute; left: 0; to
 
 // Per area: how many criteria are mandatory, how many have each result, and which mandatory ones have none.
 export function worksheetStatus(pack, catalogue) {
+  catalogue = catalogueFor(pack, catalogue);
   pack = resolvePack(pack, catalogue);
   const rows = new Map((pack.worksheet || []).map((r) => [r.id, r]));
   return catalogue.areas.map((a) => {
@@ -1321,6 +1499,7 @@ export function readmeItems(text) {
 }
 
 export function gate(stage, pack, catalogue, { baseDir = '.', areas, readme, scans } = {}) {
+  catalogue = catalogueFor(pack, catalogue);
   const checks = [];
   const add = (name, expected, found, missing = [], label = 'missing') => checks.push({ name, expected, found, missing, label, ok: found === expected && missing.length === 0 });
   const codes = areas && areas.length ? areas : catalogue.areas.map((a) => a.code);
@@ -1416,6 +1595,7 @@ const cell = (v) => String(v ?? '').replace(/\|/g, '\\|').replace(/\s*\n\s*/g, '
 const mdTable = (headers, rows) => [`| ${headers.join(' | ')} |`, `|${headers.map(() => '---').join('|')}|`, ...rows.map((r) => `| ${r.map(cell).join(' | ')} |`)];
 
 export function reportMarkdown(pack, catalogue) {
+  catalogue = catalogueFor(pack, catalogue);
   pack = resolvePack(pack, catalogue);
   const p = pack.project || {};
   const v = pack.verdict || {};
@@ -1439,6 +1619,8 @@ export function reportMarkdown(pack, catalogue) {
 
   L.push('## 1. Summary: evidence and conclusions', '');
   L.push(`**Verdict: ${v.decision || 'not given'}.** ${v.reason || ''}`, '');
+  const sc = checklistPoints(pack, catalogue);
+  if (sc.score !== null && (pack.worksheet || []).some((r) => r.answers)) L.push(`**Score: ${sc.score} out of 100.** ${sc.yes} of the ${sc.total} checklist questions that apply are answered yes. ${SCORE_NOTE}`, '');
   if (v.ifLaunchedNow) L.push(`**If it were delivered or launched now:** ${v.ifLaunchedNow}`, '');
   L.push(`*${QUESTIONS_NOTE}*`, '');
   L.push(...mdTable(['Question', 'Answer', 'Evidence'], keys.map((k, i) => [`${i + 1}. ${QUESTIONS[k].title}`, `**${ins[k].answer}**`, evidence[k]])), '');
@@ -1508,24 +1690,31 @@ export function reportMarkdown(pack, catalogue) {
   }
   L.push('## Appendix B. Checklist results by area', '', 'Every criterion in the standard, including those that don\'t apply to this product (`review-pack.mjs status` counts only the mandatory ones).', '');
   const pts = checklistPoints(pack, catalogue);
-  L.push(...mdTable(['Area', 'Points (yes answers)', 'Meet', "Don't meet", "Can't verify", "Don't apply"], catalogue.areas.map((a) => { const n = areaCounts(pack, catalogue, a.code); const ap = pts.areas.find((x) => x.code === a.code); return [`${a.code} ${a.name}`, `${ap.yes} of ${ap.total}`, n.meets, n['does-not-meet'], n['cannot-verify'] + n.missing, n['not-applicable']]; })), '');
-  L.push(`Checklist points in all: **${pts.yes} of ${pts.total}**.`, '');
+  L.push(...mdTable(['Area', 'Score', 'Questions answered yes', 'Meet', "Don't meet", "Can't verify", "Don't apply"], catalogue.areas.map((a) => { const n = areaCounts(pack, catalogue, a.code); const ap = pts.areas.find((x) => x.code === a.code); return [`${a.code} ${a.name}`, ap.score ?? '—', `${ap.yes} of ${ap.total}`, n.meets, n['does-not-meet'], n['cannot-verify'] + n.missing, n['not-applicable']]; })), '');
+  L.push(`Score in all: **${pts.score ?? '—'} out of 100**, from ${pts.yes} of ${pts.total} questions answered yes (standard ${pts.standard}).`, '');
   if (filled(pack.glossary)) L.push('## Appendix C. Glossary', '', ...pack.glossary.map((g) => `- **${g.term}:** ${g.meaning}`), '');
   return L.join('\n');
 }
 
 // ---------- comparing two inspections ----------
 // Two inspections of the same version should agree. This counts where they do, question by question.
+// Two reviews made against different versions of the standard are compared on what both versions share; the rest is
+// listed, and so are questions reworded between the two versions.
 export function comparePacks(a, b, catalogue) {
-  const ra = resolvePack(a, catalogue), rb = resolvePack(b, catalogue);
+  const ca = catalogueFor(a, catalogue), cb = catalogueFor(b, catalogue);
+  const ra = resolvePack(a, ca), rb = resolvePack(b, cb);
   const rowsA = new Map(ra.worksheet.map((r) => [r.id, r])), rowsB = new Map(rb.worksheet.map((r) => [r.id, r]));
+  const idsOf = (cat) => new Set(cat.criteria.flatMap((c) => [c.id, ...(c.checks || []).map((q) => q.id)]));
+  const inA = idsOf(ca), inB = idsOf(cb);
+  const [lo, hi] = versionCmp(ca.standard, cb.standard) <= 0 ? [ca.standard, cb.standard] : [cb.standard, ca.standard];
+  const reworded = allItems(catalogue).filter((x) => inA.has(x.id) && inB.has(x.id) && (x.revisions || []).some((r) => versionCmp(r.in, lo) > 0 && versionCmp(r.in, hi) <= 0)).map((x) => x.id);
   let qBoth = 0, qSame = 0, cBoth = 0, cSame = 0;
   const differences = [];
-  for (const c of catalogue.criteria) {
+  for (const c of ca.criteria) {
     const x = rowsA.get(c.id), y = rowsB.get(c.id);
-    if (!x || !y) continue;
+    if (!x || !y || !inB.has(c.id)) continue;
     if (x.result && y.result) { cBoth++; if (x.result === y.result) cSame++; }
-    for (const q of c.checks || []) {
+    for (const q of (c.checks || []).filter((q) => inB.has(q.id))) {
       const ax = x.answers?.[q.id], ay = y.answers?.[q.id];
       if (!ANSWER_VALUES.includes(ax) || !ANSWER_VALUES.includes(ay)) continue;
       qBoth++;
@@ -1533,9 +1722,12 @@ export function comparePacks(a, b, catalogue) {
       else differences.push({ id: q.id, q: q.q, a: ax, b: ay });
     }
   }
-  const pa = checklistPoints(a, catalogue), pb = checklistPoints(b, catalogue);
-  const ia = inspection(a, catalogue), ib = inspection(b, catalogue);
+  const pa = checklistPoints(a, ca), pb = checklistPoints(b, cb);
+  const ia = inspection(a, ca), ib = inspection(b, cb);
   return {
+    standards: [ca.standard, cb.standard],
+    onlyFirst: [...inA].filter((id) => !inB.has(id)), onlySecond: [...inB].filter((id) => !inA.has(id)), reworded,
+    scores: [pa.score, pb.score],
     questions: { both: qBoth, same: qSame }, criteria: { both: cBoth, same: cSame },
     verdict: [a.verdict?.decision || '—', b.verdict?.decision || '—'],
     answers: Object.keys(QUESTIONS).map((k) => ({ key: k, a: ia[k].answer, b: ib[k].answer })),
@@ -1552,7 +1744,11 @@ export function compareMarkdown(cmp) {
     `- **Same answer on ${cmp.questions.same} of ${cmp.questions.both} questions** (${pct(cmp.questions.same, cmp.questions.both)}).`,
     `- Same result on ${cmp.criteria.same} of ${cmp.criteria.both} criteria (${pct(cmp.criteria.same, cmp.criteria.both)}).`,
     `- Verdict: ${cmp.verdict[0]} and ${cmp.verdict[1]}.`,
-    `- Checklist points: ${cmp.totalPoints[0]} and ${cmp.totalPoints[1]}.`, '',
+    `- Score: ${cmp.scores[0] ?? '—'} and ${cmp.scores[1] ?? '—'} out of 100 (questions answered yes: ${cmp.totalPoints[0]} and ${cmp.totalPoints[1]}).`,
+    `- Standard: ${cmp.standards[0] === cmp.standards[1] ? cmp.standards[0] : `${cmp.standards[0]} and ${cmp.standards[1]}`}.`,
+    ...(cmp.standards[0] !== cmp.standards[1] ? [
+      `- **Made against different versions of the standard**, so they are compared on what both share and the scores are not directly comparable.${cmp.onlyFirst.length ? ` Only in the first: ${cmp.onlyFirst.join(', ')}.` : ''}${cmp.onlySecond.length ? ` Only in the second: ${cmp.onlySecond.join(', ')}.` : ''}${cmp.reworded.length ? ` Reworded between the two: ${cmp.reworded.join(', ')}.` : ''}`,
+    ] : []), '',
     '| Question | First | Second |', '|---|---|---|',
     ...cmp.answers.map((x) => `| ${QUESTIONS[x.key].title} | ${x.a} | ${x.b} |`), '',
     '| Area | Points, first | Points, second |', '|---|---|---|',
@@ -1565,6 +1761,7 @@ export function compareMarkdown(cmp) {
 // ---------- template and criteria list ----------
 
 export function templatePack(catalogue, { tier = 2, features = [], stage = 'submission' } = {}) {
+  catalogue = catalogueAt(catalogue);
   const project = { name: 'TODO', summary: 'TODO: what it does and for whom, in plain words', repository: 'TODO', commit: 'TODO', date: 'TODO', author: 'TODO', riskTier: tier, riskReason: 'TODO', features, reviewer: '', reviewedOn: '' };
   const pack = {
     standard: catalogue.standard,
@@ -1611,12 +1808,22 @@ export function templatePack(catalogue, { tier = 2, features = [], stage = 'subm
 }
 
 export function criteriaMarkdown(catalogue) {
+  const full = fullCatalogue(catalogue);
+  catalogue = catalogueAt(full);
+  // "Since" is shown only where an item came later than the first of its kind, so the table stays readable.
+  const firstSince = (items) => items.map((x) => x.since || '0').sort(versionCmp)[0];
+  const firstCriterion = firstSince(full.criteria), firstQuestion = firstSince(full.criteria.flatMap((c) => c.checks || []));
+  const since = (item, first) => (item.since && versionCmp(item.since, first) > 0 ? `since ${item.since}` : '');
+  const reworded = (item) => (item.revisions || []).map((r) => `reworded in ${r.in}`);
+  const tags = (item, first) => { const t = [since(item, first), ...reworded(item)].filter(Boolean); return t.length ? ` *(${t.join('; ')})*` : ''; };
   const lines = [
     '# Review criteria',
     '',
     `Standard ${catalogue.standard}. Generated from \`criteria.json\` by \`scripts/review-pack.mjs criteria\`; edit the JSON, not this file.`,
     '',
     'Each criterion is **mandatory from** the risk tier shown, and recommended below it. Criteria with a condition apply only to products with that feature. **Lowest grade** is the weakest evidence that can support a "meets": A = the reviewer ran, reproduced or measured it; B = the reviewer inspected the thing itself; C = a statement only.',
+    '',
+    'Every criterion and question records the version of the standard it was added in. One no longer wanted is retired, with why and what replaces it, and later removed; an ID is never used again. A change in meaning gets a new ID; a change in wording is recorded. Reviews are worked out against the version they record. See [Versions](#versions-of-the-standard).',
     '',
     'Each criterion is judged by its **yes/no questions**: the reviewer answers each one (yes, no, unknown, or n/a with a reason), and the software works out the result (any no: does not meet; any unknown: cannot verify; otherwise meets) and the severity (the most serious "a no is" among the questions answered no). Each yes is one point. A question marked "n/a when … is no" asks about something another question asks for: when that one is answered no, the software answers it n/a.',
     '',
@@ -1627,8 +1834,8 @@ export function criteriaMarkdown(catalogue) {
     for (const c of cs) {
       const cond = c.when ? `<br>*Only if the product ${c.when.map((w) => catalogue.features[w]).join(' or ')}.*` : '';
       const src = c.source ? `<br>*Source: ${c.source}*` : '';
-      const qs = (c.checks || []).map((q) => `${q.id.split('.')[1]}. ${q.q} (${q.ifNo}${q.requires ? `; n/a when ${q.requires} is no` : ''})`).join('<br>');
-      lines.push(`| ${c.id} | **${c.title}** | ${c.standard}${cond}${src} | ${qs} | ${c.evidence} | Tier ${c.tier} | ${c.minGrade} |`);
+      const qs = (c.checks || []).map((q) => `${q.id.split('.')[1]}. ${q.q} (${q.ifNo}${q.requires ? `; n/a when ${q.requires} is no` : ''})${tags(q, firstQuestion)}`).join('<br>');
+      lines.push(`| ${c.id} | **${c.title}**${tags(c, firstCriterion)} | ${c.standard}${cond}${src} | ${qs} | ${c.evidence} | Tier ${c.tier} | ${c.minGrade} |`);
     }
     lines.push('');
   }
@@ -1644,6 +1851,21 @@ export function criteriaMarkdown(catalogue) {
   for (const x of catalogue.evidenceSources) lines.push(`| \`${x.id}\` | **${x.name}** | ${x.why} |`);
   lines.push('', `### Skills and tools the report recommends (${catalogue.toolbox.length})`, '', '| Skill or tool | From | Helps build | What it does |', '|---|---|---|---|');
   for (const t of catalogue.toolbox) lines.push(`| ${/^https?:/.test(t.link) ? `[${t.name}](${t.link})` : `\`${t.name}\``} | ${t.from} | ${t.kinds.join(', ') || '—'} | ${t.what} |`);
+  lines.push('', '## Versions of the standard', '', '| Version | Date | What changed |', '|---|---|---|');
+  for (const v of full.versions || []) lines.push(`| ${v.version} | ${v.date || '—'} | ${v.changes || ''} |`);
+  const retired = allItems(full).filter((x) => x.deprecated);
+  lines.push('', '### Retired', '', 'Kept so that older reviews can still be read and compared; not asked in new reviews and not counted.', '');
+  if (!retired.length) lines.push('None yet.');
+  else {
+    lines.push('| ID | What it was | Retired in | Why | Replaced by |', '|---|---|---|---|---|');
+    for (const x of retired) lines.push(`| ${x.id} | ${x.title || x.q} | ${x.deprecated.in} | ${x.deprecated.why} | ${(x.deprecated.replacedBy || []).join(', ') || '—'} |`);
+  }
+  lines.push('', '### Removed', '', 'These IDs are never used again.', '');
+  if (!(full.removed || []).length) lines.push('None yet.');
+  else {
+    lines.push('| ID | Removed in | Why | Replaced by |', '|---|---|---|---|');
+    for (const r of full.removed) lines.push(`| ${r.id} | ${r.in} | ${r.why} | ${(r.replacedBy || []).join(', ') || '—'} |`);
+  }
   lines.push('');
   return lines.join('\n');
 }
@@ -1720,10 +1942,33 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     writeFileSync(args[1], reportMarkdown(pack, catalogue));
     console.log(`Wrote ${args[1]}`);
   } else if (cmd === 'criteria' && args[0]) {
+    const problems = checkVersions(catalogue);
+    if (problems.length) {
+      for (const x of problems) console.error(`ERROR  ${x}`);
+      console.error(`${problems.length} problem(s) with the version rules: ${args[0]} not written.`);
+      process.exit(1);
+    }
     writeFileSync(args[0], criteriaMarkdown(catalogue) + '\n');
     console.log(`Wrote ${args[0]}`);
+  } else if (cmd === 'freeze') {
+    // Run when releasing a version of the standard: records every ID and the text that decides how it is judged, so
+    // later changes can be checked against it. --check only says whether the current version is recorded as it is.
+    const released = loadReleased();
+    const v = catalogue.standard;
+    const snap = snapshot(catalogue);
+    const same = released[v] && JSON.stringify(released[v]) === JSON.stringify(snap);
+    if (args.includes('--check')) {
+      console.log(same ? `Standard ${v} is recorded as released.` : released[v] ? `Standard ${v} has changed since it was recorded as released: raise the version.` : `Standard ${v} is not recorded as released yet: run review-pack.mjs freeze.`);
+      process.exit(same ? 0 : 1);
+    }
+    const problems = checkVersions(catalogue, released);
+    if (problems.length) { for (const x of problems) console.error(`ERROR  ${x}`); process.exit(1); }
+    if (released[v] && !same) { console.error(`Standard ${v} was already released with different text: raise the version instead.`); process.exit(1); }
+    if (same) { console.log(`Standard ${v} is already recorded.`); process.exit(0); }
+    writeFileSync(RELEASED_PATH, JSON.stringify({ ...released, [v]: snap }, null, 2) + '\n');
+    console.log(`Recorded standard ${v}: ${Object.keys(snap).length} IDs.`);
   } else {
-    console.error('Usage:\n  review-pack.mjs validate <pack.json> [--stage submission|review]\n  review-pack.mjs gate <submission|worksheet|review> <pack.json> [--areas S,A] [--readme README.md] [--scans dir]\n  review-pack.mjs render <pack.json> <out.html> [--fragment]\n  review-pack.mjs report <pack.json> <REPORT.md>\n  review-pack.mjs compare <first.json> <second.json> [out.md]\n  review-pack.mjs template <out.json> [--tier 1|2|3] [--features a,b] [--stage review]\n  review-pack.mjs status <pack.json>\n  review-pack.mjs merge <pack.json> <rows.json>...\n  review-pack.mjs criteria <out.md>');
+    console.error('Usage:\n  review-pack.mjs validate <pack.json> [--stage submission|review]\n  review-pack.mjs gate <submission|worksheet|review> <pack.json> [--areas S,A] [--readme README.md] [--scans dir]\n  review-pack.mjs render <pack.json> <out.html> [--fragment]\n  review-pack.mjs report <pack.json> <REPORT.md>\n  review-pack.mjs compare <first.json> <second.json> [out.md]\n  review-pack.mjs template <out.json> [--tier 1|2|3] [--features a,b] [--stage review]\n  review-pack.mjs status <pack.json>\n  review-pack.mjs merge <pack.json> <rows.json>...\n  review-pack.mjs criteria <out.md>\n  review-pack.mjs freeze [--check]');
     process.exit(2);
   }
 }

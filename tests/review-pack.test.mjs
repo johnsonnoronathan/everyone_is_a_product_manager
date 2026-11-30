@@ -7,6 +7,7 @@ import {
   loadCatalogue, applicability, validatePack, verdictCeiling, renderPage, templatePack, criteriaMarkdown,
   gate, worksheetStatus, mergeWorksheet, readmeItems, README_ITEMS, scannerHits, personalDataIn,
   inspection, conclusions, reportMarkdown, SECTION_ORDER, rowOutcome, checklistPoints, comparePacks,
+  compareMarkdown, catalogueAt, checkVersions, loadReleased, snapshot, fingerprint, scoreOf,
 } from '../.claude/skills/launch-review/scripts/review-pack.mjs';
 
 const catalogue = loadCatalogue();
@@ -466,7 +467,7 @@ test('status and merge: worksheet split across lenses', () => {
 });
 
 test('numbers in the documents match the catalogue (software counts, not prose)', () => {
-  const total = catalogue.criteria.length;
+  const total = catalogueAt(catalogue).criteria.length; // retired criteria don't count
   const example = JSON.parse(readFileSync(EXAMPLE, 'utf8'));
   const applicable = catalogue.criteria.filter((c) => applicability(c, example.project) !== 'off').length;
   const files = ['README.md', 'CHANGELOG.md', 'docs/hand-in-guide.md', '.claude/skills/launch-review/SKILL.md', '.claude/skills/launch-review/standard/review-standard.md', '.claude-plugin/marketplace.json'];
@@ -486,4 +487,126 @@ test('the generated criteria list is up to date', () => {
   // Line endings don't count: a Windows checkout may carry CRLF (#15).
   const md = readFileSync(join('.claude/skills/launch-review/standard/criteria.md'), 'utf8').replace(/\r\n/g, '\n');
   assert.equal(md, criteriaMarkdown(catalogue) + '\n', 'run: node .claude/skills/launch-review/scripts/review-pack.mjs criteria .claude/skills/launch-review/standard/criteria.md');
+});
+
+// ---------- versions of the standard ----------
+
+const clone = (x) => JSON.parse(JSON.stringify(x));
+const example = () => JSON.parse(readFileSync('demo/flash-sale/review/review-pack.json', 'utf8'));
+
+test('versions: the catalogue keeps the rules and the current standard is recorded as released', () => {
+  assert.deepEqual(checkVersions(catalogue, loadReleased()), []);
+  assert.deepEqual(loadReleased()[catalogue.standard], snapshot(catalogue), 'review-pack.mjs freeze has recorded the current standard');
+  for (const c of catalogue.criteria) for (const x of [c, ...c.checks]) assert.ok(x.since, `${x.id} records the version it was added in`);
+});
+
+test('versions: a change in meaning or wording, a missing ID and a reused ID are all caught', () => {
+  const released = loadReleased();
+  const q = (cat, id) => cat.criteria.flatMap((c) => c.checks).find((x) => x.id === id);
+  const bump = (cat) => { cat.standard = '1.2'; cat.versions.push({ version: '1.2', date: '2026-12-01', changes: 'test' }); return cat; };
+
+  let cat = clone(catalogue);
+  q(cat, 'H-06.1').q = 'Reworded without saying so?';
+  assert.ok(checkVersions(cat, released).some((p) => /H-06\.1 has changed since standard 1\.1/.test(p)), 'silent rewording');
+  q(cat, 'H-06.1').revisions = [{ in: '1.2', was: fingerprint(q(catalogue, 'H-06.1')), why: 'clearer' }];
+  assert.ok(checkVersions(cat, released).some((p) => /raise "standard"/.test(p)), 'a recorded rewording still needs a new version');
+  assert.deepEqual(checkVersions(bump(cat), released), [], 'recorded and versioned: accepted');
+
+  cat = clone(catalogue);
+  q(cat, 'H-06.1').ifNo = 'Critical';
+  assert.ok(checkVersions(cat, released).some((p) => /H-06\.1 has changed/.test(p)), 'a new severity changes how it is judged');
+
+  cat = clone(catalogue);
+  const h06 = cat.criteria.find((c) => c.id === 'H-06');
+  h06.checks = h06.checks.filter((x) => x.id !== 'H-06.2');
+  assert.ok(checkVersions(cat, released).some((p) => /H-06\.2 \(in released standard 1\.1\) is missing/.test(p)), 'deleted without a record');
+  cat.removed.push({ id: 'H-06.2', in: '1.2', why: 'test' });
+  assert.deepEqual(checkVersions(bump(cat), released), [], 'removed and listed: accepted');
+  h06.checks.push({ id: 'H-06.2', since: '1.2', q: 'A new question under an old ID?', ifNo: 'Low' });
+  assert.ok(checkVersions(cat, released).some((p) => /H-06\.2 was removed in 1\.2 and its ID can't be used again/.test(p)), 'reused ID');
+
+  cat = clone(catalogue);
+  cat.criteria.find((c) => c.id === 'H-06').checks.push({ id: 'H-06.9', since: '1.1', q: 'New?', ifNo: 'Low' });
+  assert.ok(checkVersions(cat, released).some((p) => /H-06\.9 is new since standard 1\.1 was released/.test(p)), 'a new question must carry a new version');
+
+  cat = clone(catalogue);
+  q(cat, 'H-06.1').deprecated = { in: '1.2', why: 'test', replacedBy: ['H-06.8'] };
+  assert.ok(checkVersions(bump(cat), released).some((p) => /replaced by H-06\.8, which doesn't exist/.test(p)));
+});
+
+// Standard 1.2 for the tests: one question of the example's S-03 retired and replaced by a new one.
+function nextVersion() {
+  const cat = clone(catalogue);
+  cat.standard = '1.2';
+  cat.versions.push({ version: '1.2', date: '2026-12-01', changes: 'test' });
+  const s03 = cat.criteria.find((c) => c.id === 'S-03');
+  const old = s03.checks[0];
+  old.deprecated = { in: '1.2', why: 'Split into a clearer question.', replacedBy: ['S-03.9'] };
+  s03.checks.push({ id: 'S-03.9', since: '1.2', q: 'A clearer question?', ifNo: old.ifNo });
+  return { cat, old: old.id };
+}
+
+test('versions: a review keeps the score of the version it records; a new review is told what replaced a retired question', () => {
+  const { cat, old } = nextVersion();
+  assert.deepEqual(checkVersions(cat, loadReleased()), []);
+  assert.ok(catalogueAt(cat, '1.1').criteria.find((c) => c.id === 'S-03').checks.some((x) => x.id === old));
+  assert.ok(!catalogueAt(cat, '1.2').criteria.find((c) => c.id === 'S-03').checks.some((x) => x.id === old));
+  assert.ok(!catalogueAt(cat, '1.1').criteria.find((c) => c.id === 'S-03').checks.some((x) => x.id === 'S-03.9'));
+
+  const pack = example();
+  assert.equal(pack.standard, '1.1');
+  assert.deepEqual(checklistPoints(pack, cat), checklistPoints(pack, catalogue), 'the 1.1 review scores the same under 1.2');
+  assert.equal(validatePack(pack, cat, { stage: 'review' }).filter((e) => e.level === 'error').length, 0);
+  assert.ok(validatePack(pack, cat, { stage: 'review' }).some((e) => e.where === 'standard' && /current standard is 1\.2/.test(e.message)));
+
+  const newer = example();
+  newer.standard = '1.2';
+  const errs = validatePack(newer, cat, { stage: 'review' }).filter((e) => e.level === 'error').map((e) => e.message).join('\n');
+  assert.match(errs, new RegExp(`${old.replace('.', '\\.')} was retired in standard 1\\.2: Split into a clearer question\\. Use S-03\\.9 instead\\.`));
+  assert.match(errs, /S-03\.9 has no answer/);
+
+  newer.standard = '9.9';
+  assert.ok(validatePack(newer, cat, { stage: 'review' }).some((e) => e.where === 'standard' && e.level === 'error'));
+});
+
+test('versions: two reviews against different versions are compared on what they share', () => {
+  const { cat, old } = nextVersion();
+  const a = example();
+  const b = example();
+  b.standard = '1.2';
+  const row = b.worksheet.find((r) => r.id === 'S-03');
+  row.answers['S-03.9'] = row.answers[old];
+  delete row.answers[old];
+  const cmp = comparePacks(a, b, cat);
+  assert.deepEqual(cmp.standards, ['1.1', '1.2']);
+  assert.deepEqual(cmp.onlyFirst, [old]);
+  assert.deepEqual(cmp.onlySecond, ['S-03.9']);
+  assert.equal(cmp.questions.same, cmp.questions.both, 'everything they share is answered the same');
+  assert.match(compareMarkdown(cmp), /different versions of the standard/);
+  assert.doesNotMatch(compareMarkdown(comparePacks(a, example(), catalogue)), /different versions/);
+});
+
+// ---------- the score ----------
+
+test('score: 0 to 100, never rounding up to 100 or down to 0', () => {
+  assert.equal(scoreOf(0, 0), null);
+  assert.equal(scoreOf(0, 10), 0);
+  assert.equal(scoreOf(10, 10), 100);
+  assert.equal(scoreOf(1, 1000), 1);
+  assert.equal(scoreOf(999, 1000), 99);
+  assert.equal(scoreOf(115, 188), 61);
+});
+
+test('score: shown beside the verdict on the page and in the report, from the same counts', () => {
+  const pack = example();
+  const pts = checklistPoints(pack, catalogue);
+  assert.equal(pts.score, scoreOf(pts.yes, pts.total));
+  const html = renderPage(pack, { baseDir: 'demo/flash-sale/review', catalogue });
+  assert.ok(html.includes(`<span class="lbl">Score</span><b>${pts.score}</b>`));
+  assert.ok(html.includes(`${pts.yes} of the ${pts.total} checklist questions that apply are answered yes`));
+  const md = reportMarkdown(pack, catalogue);
+  assert.ok(md.includes(`**Score: ${pts.score} out of 100.** ${pts.yes} of the ${pts.total}`));
+  assert.match(md, /The verdict, not the score, decides delivery/);
+  // A submission with no answers has no score to show.
+  assert.doesNotMatch(renderPage(templatePack(catalogue), { catalogue }), /class="scorecard"/);
 });

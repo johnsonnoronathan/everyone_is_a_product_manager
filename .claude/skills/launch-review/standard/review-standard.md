@@ -105,7 +105,7 @@ The software then works out everything else, so two reviews that agree on the fa
 
 - **Result:** any `no` means *does not meet*; otherwise any `unknown` means *cannot verify*; all `n/a` means *not applicable*; all `yes` means *meets*. Don't write a result: one that contradicts the answers is refused.
 - **Severity:** the most serious "a no is" among the questions answered `no`. It may move one level for this product (tier 3 data, a feature behind a VPN) only with the reason in `severityReason`; a finding linked to the row must be at least that severe.
-- **Points:** one for each `yes`, out of every question of the mandatory criteria. Unanswered questions count against the total, and questions answered `n/a` are left out. The page and the report show the points per area and in all.
+- **Score:** the share of the questions that apply answered `yes`, from 0 to 100, per area and in all. The questions that apply are those of the mandatory criteria, less those answered `n/a`; a question unanswered or answered `unknown` earns nothing, so skipping one can't raise the score. 100 means every one is `yes`, and 0 that none is: rounding never shows more or less. The score shows how much of the checklist the project meets; it never sets the verdict, which follows §4: one Critical problem means NO-GO at any score.
 
 **When the thing a question asks about is missing.** Questions about something another question asks for are marked in `criteria.md` ("n/a when H-01.1 is no"): when that question is answered `no` (there is no instruction file, no staging copy, no backups, no pause switch), the software answers them `n/a` itself, so they need no answer and no note, and two reviewers can't treat the same absence differently. Elsewhere the question says what to answer in the edge case ("yes if nothing retries", "n/a if there is no control"). Anything that should be in what was handed in and isn't is a `no`.
 
@@ -202,4 +202,11 @@ A complete example is [`demo/flash-sale/review/`](../../../../demo/flash-sale/re
 
 ## 8. Changing the standard
 
-The standard is versioned (`standard` in `criteria.json` and in each pack). Add a criterion when a real problem escaped a review that followed the standard; remove one only when it never applies. Each change goes in the changelog.
+Add a criterion when a real problem escaped a review that followed the standard; retire one when it no longer earns its place. Each change goes in the changelog. The standard is versioned so that reviews made at different times stay comparable:
+
+- **Every criterion and question records the version it was added in** (`since`). The versions are listed, with what changed, in `criteria.json` (`versions`) and at the end of `criteria.md`.
+- **Retire, then remove.** A criterion or question no longer wanted gets `deprecated: { in, why, replacedBy }`. It stays in the catalogue so older reviews can still be read and compared, but new reviews don't answer it and it doesn't count. Later it is removed, and its ID is listed under `removed`.
+- **An ID is never used again**, and its meaning never changes. A question whose meaning changes gets a new ID, and the old one is retired. A change of wording only is recorded under `revisions` (`in`, `was`, `why`). Changing a question's severity changes how it is judged, so it counts as a change too.
+- **Each review records the version it used** (`standard` in the pack) and is worked out against it, so its results and score don't move when the standard does. A new review answering a retired question is told what replaced it.
+- **Comparing across versions.** `review-pack.mjs compare` compares two reviews on what both versions share, and lists what only one has and what was reworded in between. Their scores are not directly comparable.
+- **Software checks the rules.** `review-pack.mjs criteria` refuses to write `criteria.md` when an ID has gone missing, been reused, or changed without a new version and a recorded revision. When a release changes the standard, `review-pack.mjs freeze` records each ID with the text that decides how it is judged (`released.json`); the release workflow fails if the current version isn't recorded.

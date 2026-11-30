@@ -21,6 +21,11 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check the review standard is recorded as released
+        run: node .claude/skills/launch-review/scripts/review-pack.mjs freeze --check
       - name: Create the tag and release from CHANGELOG.md
         env:
           VERSION: ${{ inputs.version }}
