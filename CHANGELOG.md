@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Fixes that never reached the release branch (#8)
+- **`branch-drift.mjs` lists fixes that are on the branch tested first and not on the branch that is released.** A fix counts as released when the release branch has the same patch, when the files it touched are the same on both branches, or when its change can be taken back out of the release branch, so a squashed merge isn't reported as missing.
+- **`--dir` compares a folder that must match,** such as the database migrations: a file that differs, or is only on the tested branch, is drift whatever its commit message says.
+- **`--not-released` lists what is held back on purpose,** each with its reason. Entries that are no longer needed are reported.
+- **It exits with 1 when something is missing and 2 when it couldn't compare** (a branch that doesn't exist, a shallow clone, a mistyped option).
+- **New harness item H-15, "Every fix reaches the release branch".** The standard is now 1.2. Reviews made against 1.1 keep their results and score.
+
 ## 0.6.0 (2026-11-30): a grading rubric and the author's self-check
 
 ### The grading rubric

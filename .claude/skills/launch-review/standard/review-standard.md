@@ -1,6 +1,6 @@
 # The review standard
 
-Version 1.1. A fixed format for handing a project in for review, and for writing the result. It exists so that:
+Version 1.2. A fixed format for handing a project in for review, and for writing the result. It exists so that:
 - **the author** knows exactly what to hand in, and can check it's complete before anyone spends time on it;
 - **the reviewer** fills in a form instead of a blank page, so no area is skipped and every review comes out the same shape;
 - **the owner** gets a result they can read: a verdict first, then every area answered as *meets*, *does not meet*, *cannot verify* or *not applicable*, each with its evidence.
@@ -83,7 +83,7 @@ Text fields accept `` `code` `` and `**bold**`; everything else is shown as writ
 
 ## 3. The worksheet: how each criterion is judged
 
-The criteria are listed in [`criteria.md`](criteria.md) (generated from [`criteria.json`](criteria.json)): 100 criteria in nine areas. Only those that fit the product apply: an app without payments skips the payment criteria, so a given review usually has fewer than 99.
+The criteria are listed in [`criteria.md`](criteria.md) (generated from [`criteria.json`](criteria.json)): 101 criteria in nine areas. Only those that fit the product apply: an app without payments skips the payment criteria, so a given review usually has fewer than 99.
 
 | Code | Area | The question it answers |
 |---|---|---|
@@ -199,6 +199,7 @@ node $S/scripts/review-pack.mjs gate review launch-review/review-pack.json      
 node $S/scripts/review-pack.mjs render launch-review/review-pack.json launch-review/review.html
 node $S/scripts/review-pack.mjs report launch-review/review-pack.json launch-review/REPORT.md   # the written report, same record
 node $S/scripts/history-scan.mjs . review/history [--since 2025-01-01] [--issues issues.json] [--lang en,zh-CN]
+node $S/scripts/branch-drift.mjs . --tested origin/test --release origin/main [--dir db/migrations] [--not-released not-released.txt]   # fixes that never reached the release branch
 ```
 The gates are the pass/fail. `validate --stage submission|review` prints only the checker's messages, without the counts, which is handy while filling in the pack.
 
