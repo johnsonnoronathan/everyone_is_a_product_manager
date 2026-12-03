@@ -1,5 +1,5 @@
 {
-  "standard": "1.1",
+  "standard": "1.2",
   "versions": [
     {
       "version": "1.0",
@@ -10,6 +10,11 @@
       "version": "1.1",
       "date": "2026-11-30",
       "changes": "Each item is judged by yes/no questions, and software works out its result, severity and points. Added H-14, tests run against what production runs. Q-04 checks a control three ways."
+    },
+    {
+      "version": "1.2",
+      "date": "2026-12-03",
+      "changes": "Added H-15, every fix reaches the release branch."
     }
   ],
   "removed": [],
@@ -692,6 +697,24 @@
           "id": "H-14.2",
           "since": "1.1",
           "q": "Do the tests that are switched off by default (by a system property, an environment variable or a conditional annotation) run, at least in CI?",
+          "ifNo": "Medium"
+        }
+      ]
+    },
+    {
+      "id": "H-15",
+      "title": "Every fix reaches the release branch",
+      "standard": "When changes are tested on one branch and released from another, every fix on the tested branch is also on the release branch, or is listed, with the reason, as not released on purpose.",
+      "evidence": "The output of `scripts/branch-drift.mjs` for the two branches, with every commit it lists read; the list of what is held back and why.",
+      "minGrade": "A",
+      "tier": 2,
+      "source": "Google, Site Reliability Engineering, ch. 8 Release Engineering (Branching)",
+      "since": "1.2",
+      "checks": [
+        {
+          "id": "H-15.1",
+          "since": "1.2",
+          "q": "Has every fix on the branch tested first reached the release branch, or is it listed, with the reason, as not released on purpose? (yes if releases are made from the branch that is tested)",
           "ifNo": "Medium"
         }
       ]
