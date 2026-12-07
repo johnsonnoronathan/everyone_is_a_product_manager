@@ -1,6 +1,6 @@
 # Review criteria
 
-Standard 1.1. Generated from `criteria.json` by `scripts/review-pack.mjs criteria`; edit the JSON, not this file.
+Standard 1.2. Generated from `criteria.json` by `scripts/review-pack.mjs criteria`; edit the JSON, not this file.
 
 Each criterion is **mandatory from** the risk tier shown, and recommended below it. Criteria with a condition apply only to products with that feature. **Lowest grade** is the weakest evidence that can support a "meets": A = the reviewer ran, reproduced or measured it; B = the reviewer inspected the thing itself; C = a statement only.
 
@@ -24,7 +24,7 @@ Each criterion is judged by its **yes/no questions**: the reviewer answers each 
 | R-08 | **Known limits are declared** | The author lists known problems, limitations and what is out of scope. | 1. Is there a list of known problems? (Low)<br>2. Is what is out of scope listed? (Low) | Known problems register and out-of-scope list. | Tier 1 | B |
 | R-09 | **Versions are pinned** | Runtime and tool versions are stated, and dependency lockfiles are committed. | 1. Are the runtime and tool versions stated? (Low)<br>2. Are dependency lockfiles committed? (Medium) | README, version files, lockfiles. | Tier 1 | B |
 
-## H: Harness (14)
+## H: Harness (15)
 
 *Will the next change, by a person or an AI agent, keep the project correct?*
 
@@ -44,6 +44,7 @@ Each criterion is judged by its **yes/no questions**: the reviewer answers each 
 | H-12 | **Security checks are automated** | Secret scanning and vulnerable-dependency checks run in CI or before every commit. | 1. Does secret scanning run in CI or before every commit? (Medium)<br>2. Does a vulnerable-dependency check run in CI or before every commit? (Medium) | CI configuration or hooks, and a recent run. | Tier 2 | B |
 | H-13 | **Changes get an independent review** | Changes, AI-generated ones included, are reviewed before merging by someone other than their author: a person or a separate agent session. | 1. Is every change reviewed before merging by someone other than its author (a person or a separate agent session)? (Medium) | Recent pull requests and their reviews. | Tier 2 | B |
 | H-14 | **Tests run against what production runs** *(since 1.1)* | Code that depends on how the database behaves (its SQL dialect, migrations, constraints) is tested in CI at least once against the same kind of database as production, not only against an in-memory stand-in. Tests that are switched off by default run somewhere, at least in CI.<br>*Source: Twelve-Factor App, X Dev/prod parity* | 1. Is code that depends on database behaviour (SQL dialect, migrations, constraints) tested in CI against the same kind of database as production? (Medium)<br>2. Do the tests that are switched off by default (by a system property, an environment variable or a conditional annotation) run, at least in CI? (Medium) | The CI job and its log; the list of tests switched off by default, found by every way a test can be switched on (system properties, environment variables, conditional annotations), with how each is switched on. | Tier 2 | A |
+| H-15 | **Every fix reaches the release branch** *(since 1.2)* | When changes are tested on one branch and released from another, every fix on the tested branch is also on the release branch, or is listed, with the reason, as not released on purpose.<br>*Source: Google, Site Reliability Engineering, ch. 8 Release Engineering (Branching)* | 1. Has every fix on the branch tested first reached the release branch, or is it listed, with the reason, as not released on purpose? (yes if releases are made from the branch that is tested) (Medium) *(since 1.2)* | The output of `scripts/branch-drift.mjs` for the two branches, with every commit it lists read; the list of what is held back and why. | Tier 2 | A |
 
 ## A: Architecture (12)
 
@@ -256,6 +257,7 @@ Each is recorded as used (with what) or not (with why), in `method.sources`.
 |---|---|---|
 | 1.0 | 2026-10-28 | First version: checklist items in nine areas, each judged meets, does not meet, cannot verify or not applicable. |
 | 1.1 | 2026-11-30 | Each item is judged by yes/no questions, and software works out its result, severity and points. Added H-14, tests run against what production runs. Q-04 checks a control three ways. |
+| 1.2 | 2026-12-03 | Added H-15, every fix reaches the release branch. |
 
 ### Retired
 

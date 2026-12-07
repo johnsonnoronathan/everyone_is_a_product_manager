@@ -67,7 +67,7 @@ function reviewedPack(rows, extra = {}) {
   pack.architecture = { ...pack.architecture, hiddenChecks: [] };
   return pack;
 }
-const allMeet = (pack) => catalogue.criteria
+const allMeet = (pack) => catalogueAt(catalogue, pack.standard).criteria
   .filter((c) => applicability(c, pack.project) === 'mandatory')
   .map((c) => ({ id: c.id, answers: Object.fromEntries(c.checks.map((q) => [q.id, 'yes'])), grade: 'A', evidence: 'run' }));
 
@@ -454,7 +454,7 @@ test('status and merge: worksheet split across lenses', () => {
   const rows = pack.worksheet;
   const empty = { ...pack, worksheet: [] };
   const before = worksheetStatus(empty, catalogue);
-  const mandatory = catalogue.criteria.filter((c) => applicability(c, pack.project) === 'mandatory').length;
+  const mandatory = catalogueAt(catalogue, pack.standard).criteria.filter((c) => applicability(c, pack.project) === 'mandatory').length;
   assert.equal(before.reduce((n, a) => n + a.missing.length, 0), mandatory);
   const security = rows.filter((r) => r.id.startsWith('S-'));
   const rest = rows.filter((r) => !r.id.startsWith('S-'));
@@ -504,12 +504,12 @@ test('versions: the catalogue keeps the rules and the current standard is record
 test('versions: a change in meaning or wording, a missing ID and a reused ID are all caught', () => {
   const released = loadReleased();
   const q = (cat, id) => cat.criteria.flatMap((c) => c.checks).find((x) => x.id === id);
-  const bump = (cat) => { cat.standard = '1.2'; cat.versions.push({ version: '1.2', date: '2026-12-01', changes: 'test' }); return cat; };
+  const bump = (cat) => { cat.standard = '1.3'; cat.versions.push({ version: '1.3', date: '2026-12-01', changes: 'test' }); return cat; };
 
   let cat = clone(catalogue);
   q(cat, 'H-06.1').q = 'Reworded without saying so?';
-  assert.ok(checkVersions(cat, released).some((p) => /H-06\.1 has changed since standard 1\.1/.test(p)), 'silent rewording');
-  q(cat, 'H-06.1').revisions = [{ in: '1.2', was: fingerprint(q(catalogue, 'H-06.1')), why: 'clearer' }];
+  assert.ok(checkVersions(cat, released).some((p) => /H-06\.1 has changed since standard 1\.2/.test(p)), 'silent rewording');
+  q(cat, 'H-06.1').revisions = [{ in: '1.3', was: fingerprint(q(catalogue, 'H-06.1')), why: 'clearer' }];
   assert.ok(checkVersions(cat, released).some((p) => /raise "standard"/.test(p)), 'a recorded rewording still needs a new version');
   assert.deepEqual(checkVersions(bump(cat), released), [], 'recorded and versioned: accepted');
 
@@ -520,23 +520,23 @@ test('versions: a change in meaning or wording, a missing ID and a reused ID are
   cat = clone(catalogue);
   let h06 = cat.criteria.find((c) => c.id === 'H-06');
   h06.checks = h06.checks.filter((x) => x.id !== 'H-06.2');
-  assert.ok(checkVersions(cat, released).some((p) => /H-06\.2 \(in released standard 1\.1\) is missing/.test(p)), 'deleted without a record');
-  cat.removed.push({ id: 'H-06.2', in: '1.2', why: 'test' });
+  assert.ok(checkVersions(cat, released).some((p) => /H-06\.2 \(in released standard 1\.2\) is missing/.test(p)), 'deleted without a record');
+  cat.removed.push({ id: 'H-06.2', in: '1.3', why: 'test' });
   assert.ok(checkVersions(bump(cat), released).some((p) => /H-06\.2 must be retired in a released version before it is removed/.test(p)), 'removed without being retired first');
 
-  // Retire, then remove: retired in 1.2 (released), removed in 1.3.
+  // Retire, then remove: retired in 1.3 (released), removed in 1.4.
   cat = bump(clone(catalogue));
-  q(cat, 'H-06.2').deprecated = { in: '1.2', why: 'test' };
+  q(cat, 'H-06.2').deprecated = { in: '1.3', why: 'test' };
   assert.deepEqual(checkVersions(cat, released), []);
-  const released2 = { ...released, '1.2': snapshot(cat) };
-  cat.standard = '1.3';
-  cat.versions.push({ version: '1.3', date: '2026-12-02', changes: 'test' });
+  const released2 = { ...released, '1.3': snapshot(cat) };
+  cat.standard = '1.4';
+  cat.versions.push({ version: '1.4', date: '2026-12-02', changes: 'test' });
   h06 = cat.criteria.find((c) => c.id === 'H-06');
   h06.checks = h06.checks.filter((x) => x.id !== 'H-06.2');
-  cat.removed.push({ id: 'H-06.2', in: '1.3', why: 'test' });
+  cat.removed.push({ id: 'H-06.2', in: '1.4', why: 'test' });
   assert.deepEqual(checkVersions(cat, released2), [], 'retired in a released version, then removed: accepted');
-  h06.checks.push({ id: 'H-06.2', since: '1.3', q: 'A new question under an old ID?', ifNo: 'Low' });
-  assert.ok(checkVersions(cat, released2).some((p) => /H-06\.2 was removed in 1\.3 and its ID can't be used again/.test(p)), 'reused ID');
+  h06.checks.push({ id: 'H-06.2', since: '1.4', q: 'A new question under an old ID?', ifNo: 'Low' });
+  assert.ok(checkVersions(cat, released2).some((p) => /H-06\.2 was removed in 1\.4 and its ID can't be used again/.test(p)), 'reused ID');
   h06.checks.pop();
   const pack = example();
   assert.deepEqual(checklistPoints(pack, withReleased(cat, released2)), checklistPoints(pack, catalogue), 'a 1.1 review keeps its score after a later removal');
@@ -544,43 +544,43 @@ test('versions: a change in meaning or wording, a missing ID and a reused ID are
   // A released version's dates can't be rewritten: no backdated retirement, no new "since".
   cat = clone(catalogue);
   cat.criteria.find((c) => c.id === 'R-01').deprecated = { in: '1.1', why: 'retire test' };
-  assert.ok(checkVersions(cat, released).some((p) => /R-01 can't be retired in 1\.1: standard 1\.1 is already released/.test(p)), 'backdated retirement');
+  assert.ok(checkVersions(cat, released).some((p) => /R-01 can't be retired in 1\.1: standard 1\.2 is already released/.test(p)), 'backdated retirement');
   cat = clone(catalogue);
   cat.criteria.find((c) => c.id === 'H-14').since = '1.0';
-  assert.ok(checkVersions(cat, released).some((p) => /H-14: "since" was 1\.1 in released standard 1\.1 and can't change/.test(p)), 'rewritten "since"');
+  assert.ok(checkVersions(cat, released).some((p) => /H-14: "since" was 1\.1 in released standard 1\.2 and can't change/.test(p)), 'rewritten "since"');
 
   cat = clone(catalogue);
   cat.criteria.find((c) => c.id === 'H-06').checks.push({ id: 'H-06.9', since: '1.1', q: 'New?', ifNo: 'Low' });
-  assert.ok(checkVersions(cat, released).some((p) => /H-06\.9 is new since standard 1\.1 was released/.test(p)), 'a new question must carry a new version');
+  assert.ok(checkVersions(cat, released).some((p) => /H-06\.9 is new since standard 1\.2 was released/.test(p)), 'a new question must carry a new version');
 
   cat = clone(catalogue);
-  q(cat, 'H-06.1').deprecated = { in: '1.2', why: 'test', replacedBy: ['H-06.8'] };
+  q(cat, 'H-06.1').deprecated = { in: '1.3', why: 'test', replacedBy: ['H-06.8'] };
   assert.ok(checkVersions(bump(cat), released).some((p) => /replaced by H-06\.8, which doesn't exist/.test(p)));
 });
 
-// Standard 1.2 for the tests: one question of the example's S-03 retired and replaced by a new one.
+// Standard 1.3 for the tests: one question of the example's S-03 retired and replaced by a new one.
 function nextVersion() {
   const cat = clone(catalogue);
-  cat.standard = '1.2';
-  cat.versions.push({ version: '1.2', date: '2026-12-01', changes: 'test' });
+  cat.standard = '1.3';
+  cat.versions.push({ version: '1.3', date: '2026-12-01', changes: 'test' });
   const s03 = cat.criteria.find((c) => c.id === 'S-03');
   const old = s03.checks[0];
-  old.deprecated = { in: '1.2', why: 'Split into a clearer question.', replacedBy: ['S-03.9'] };
-  s03.checks.push({ id: 'S-03.9', since: '1.2', q: 'A clearer question?', ifNo: old.ifNo });
+  old.deprecated = { in: '1.3', why: 'Split into a clearer question.', replacedBy: ['S-03.9'] };
+  s03.checks.push({ id: 'S-03.9', since: '1.3', q: 'A clearer question?', ifNo: old.ifNo });
   return { cat, old: old.id };
 }
 
 test('versions: a review is worked out from its own version, even after a later change of severity', () => {
   const cat = clone(catalogue);
-  cat.standard = '1.2';
-  cat.versions.push({ version: '1.2', date: '2026-12-01', changes: 'test' });
+  cat.standard = '1.3';
+  cat.versions.push({ version: '1.3', date: '2026-12-01', changes: 'test' });
   const pack = example();
   const row = pack.worksheet.find((r) => r.answers && Object.values(r.answers).includes('no'));
   const qid = Object.keys(row.answers).find((k) => row.answers[k] === 'no');
   const item = cat.criteria.flatMap((c) => c.checks).find((x) => x.id === qid);
   const was = fingerprint(item);
   item.ifNo = item.ifNo === 'Critical' ? 'Low' : 'Critical';
-  item.revisions = [{ in: '1.2', was, why: 'test' }];
+  item.revisions = [{ in: '1.3', was, why: 'test' }];
   assert.deepEqual(checkVersions(cat, loadReleased()), []);
   const at11 = catalogueAt(cat, '1.1').criteria.flatMap((c) => c.checks).find((x) => x.id === qid);
   assert.equal(fingerprint(at11), was, '1.1 is read as it was released');
@@ -593,19 +593,19 @@ test('versions: a review keeps the score of the version it records; a new review
   const { cat, old } = nextVersion();
   assert.deepEqual(checkVersions(cat, loadReleased()), []);
   assert.ok(catalogueAt(cat, '1.1').criteria.find((c) => c.id === 'S-03').checks.some((x) => x.id === old));
-  assert.ok(!catalogueAt(cat, '1.2').criteria.find((c) => c.id === 'S-03').checks.some((x) => x.id === old));
+  assert.ok(!catalogueAt(cat, '1.3').criteria.find((c) => c.id === 'S-03').checks.some((x) => x.id === old));
   assert.ok(!catalogueAt(cat, '1.1').criteria.find((c) => c.id === 'S-03').checks.some((x) => x.id === 'S-03.9'));
 
   const pack = example();
   assert.equal(pack.standard, '1.1');
-  assert.deepEqual(checklistPoints(pack, cat), checklistPoints(pack, catalogue), 'the 1.1 review scores the same under 1.2');
+  assert.deepEqual(checklistPoints(pack, cat), checklistPoints(pack, catalogue), 'the 1.1 review scores the same under 1.3');
   assert.equal(validatePack(pack, cat, { stage: 'review' }).filter((e) => e.level === 'error').length, 0);
-  assert.ok(validatePack(pack, cat, { stage: 'review' }).some((e) => e.where === 'standard' && /current standard is 1\.2/.test(e.message)));
+  assert.ok(validatePack(pack, cat, { stage: 'review' }).some((e) => e.where === 'standard' && /current standard is 1\.3/.test(e.message)));
 
   const newer = example();
-  newer.standard = '1.2';
+  newer.standard = '1.3';
   const errs = validatePack(newer, cat, { stage: 'review' }).filter((e) => e.level === 'error').map((e) => e.message).join('\n');
-  assert.match(errs, new RegExp(`${old.replace('.', '\\.')} was retired in standard 1\\.2: Split into a clearer question\\. Use S-03\\.9 instead\\.`));
+  assert.match(errs, new RegExp(`${old.replace('.', '\\.')} was retired in standard 1\\.3: Split into a clearer question\\. Use S-03\\.9 instead\\.`));
   assert.match(errs, /S-03\.9 has no answer/);
 
   newer.standard = '9.9';
@@ -616,14 +616,14 @@ test('versions: two reviews against different versions are compared on what they
   const { cat, old } = nextVersion();
   const a = example();
   const b = example();
-  b.standard = '1.2';
+  b.standard = '1.3';
   const row = b.worksheet.find((r) => r.id === 'S-03');
   row.answers['S-03.9'] = row.answers[old];
   delete row.answers[old];
   const cmp = comparePacks(a, b, cat);
-  assert.deepEqual(cmp.standards, ['1.1', '1.2']);
+  assert.deepEqual(cmp.standards, ['1.1', '1.3']);
   assert.deepEqual(cmp.onlyFirst, [old]);
-  assert.deepEqual(cmp.onlySecond, ['S-03.9']);
+  assert.deepEqual(cmp.onlySecond, ['H-15', 'H-15.1', 'S-03.9'], 'what 1.2 and 1.3 added');
   assert.equal(cmp.questions.same, cmp.questions.both, 'everything they share is answered the same');
   assert.match(compareMarkdown(cmp), /different versions of the standard/);
   assert.doesNotMatch(compareMarkdown(comparePacks(a, example(), catalogue)), /different versions/);
@@ -682,7 +682,7 @@ const withSelfCheck = (answersFrom) => {
 
 test('self-check: laid out for every question of the required items, and counted like a review', () => {
   const empty = withSelfCheck();
-  const required = catalogue.criteria.filter((c) => applicability(c, empty.project) === 'mandatory');
+  const required = catalogueAt(catalogue, empty.standard).criteria.filter((c) => applicability(c, empty.project) === 'mandatory');
   const authorQs = required.flatMap((c) => c.checks.filter((q) => !q.reviewWork));
   assert.ok(required.flatMap((c) => c.checks).some((q) => q.reviewWork), 'some questions are about the review itself');
   assert.equal(empty.selfCheck.rows.flatMap((r) => Object.keys(r.answers)).length, authorQs.length, 'only the questions an author can answer are laid out');
